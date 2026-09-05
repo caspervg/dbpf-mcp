@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -62,12 +63,14 @@ internal class ScdbpfPluginIndexer(
             throw InputError("maxFiles must be > 0")
         }
 
-        val files = containerFiles(root).let { found ->
+        val allFiles = containerFiles(root)
+        val files = allFiles.let { found ->
             if (maxFiles == null) found else found.take(maxFiles)
         }
         val cachePath = indexPath(root)
         val warnings = mutableListOf<String>()
         val records = mutableListOf<JsonObject>()
+        val indexedFiles = mutableListOf<JsonObject>()
         val builtAt = System.currentTimeMillis()
         var skippedFiles = 0
         var entryCount = 0
@@ -82,6 +85,11 @@ internal class ScdbpfPluginIndexer(
                 }
                 records += fileRecords
                 entryCount += fileRecords.size
+                indexedFiles += buildJsonObject {
+                    put("packagePath", file.absolutePathString())
+                    put("packageMtimeMillis", stat.lastModifiedTime().toMillis())
+                    put("packageSize", stat.size())
+                }
             } catch (exception: Exception) {
                 skippedFiles += 1
                 warnings += "Skipped ${file.absolutePathString()}: ${exception.message ?: exception::class.simpleName}"
@@ -96,9 +104,12 @@ internal class ScdbpfPluginIndexer(
                         JsonObject.serializer(),
                         buildJsonObject {
                             put("recordType", "metadata")
+                            put("formatVersion", 2)
+                            put("complete", files.size == allFiles.size && skippedFiles == 0)
+                            putJsonArray("files") { indexedFiles.forEach(::add) }
                             put("rootPath", root.absolutePathString())
                             put("builtAtEpochMillis", builtAt)
-                            put("fileCount", files.size)
+                            put("fileCount", allFiles.size)
                             put("entryCount", entryCount)
                         },
                     )
@@ -110,13 +121,14 @@ internal class ScdbpfPluginIndexer(
         return IndexPluginsResult(
             rootPath = root.absolutePathString(),
             cachePath = cachePath.absolutePathString(),
-            fileCount = files.size,
+            fileCount = allFiles.size,
             indexedFileCount = files.size - skippedFiles,
             entryCount = entryCount,
             skippedFileCount = skippedFiles,
             warningCount = warnings.size,
             warnings = warnings.take(50),
             builtAtEpochMillis = builtAt,
+            complete = files.size == allFiles.size && skippedFiles == 0,
         )
     }
 
@@ -136,9 +148,8 @@ internal class ScdbpfPluginIndexer(
         }
 
         val parsed = readIndex(cachePath)
-        val fileStats = parsed.entries
-            .groupBy { it.packagePath }
-            .mapValues { (_, entries) -> entries.first() }
+        val fileStats = parsed.files.associateBy { it.packagePath }
+        val unindexed = containerFiles(root).count { it.absolutePathString() !in fileStats }
         var stale = 0
         var missing = 0
         fileStats.values.forEach { entry ->
@@ -162,6 +173,8 @@ internal class ScdbpfPluginIndexer(
             staleIndexedFileCount = stale,
             missingIndexedFileCount = missing,
             builtAtEpochMillis = parsed.builtAtEpochMillis,
+            unindexedFileCount = unindexed,
+            complete = parsed.complete && unindexed == 0 && stale == 0 && missing == 0,
         )
     }
 
@@ -224,9 +237,9 @@ internal class ScdbpfPluginIndexer(
             return IndexedEntryLookup.Unavailable("Index not found for ${root.absolutePathString()}; call index_plugins first.")
         }
         val status = indexStatus(IndexStatusRequest(root.absolutePathString()))
-        if (status.staleIndexedFileCount > 0 || status.missingIndexedFileCount > 0) {
+        if (!status.complete) {
             return IndexedEntryLookup.Unavailable(
-                "Index is stale for ${root.absolutePathString()}; call index_plugins before resolving cross-package parents.",
+                "Index is stale or incomplete for ${root.absolutePathString()}; call index_plugins without maxFiles before resolving cross-package parents.",
             )
         }
         val entry = readIndex(cachePath).entries.firstOrNull { indexed ->
@@ -361,12 +374,24 @@ internal class ScdbpfPluginIndexer(
 
     private fun readIndex(cachePath: Path): ParsedIndex {
         var builtAt: Long? = null
+        var complete = false
+        var version: Long? = null
+        val files = mutableListOf<IndexedFile>()
         val entries = mutableListOf<IndexedEntry>()
         cachePath.readLines().forEach { line ->
             if (line.isBlank()) return@forEach
             val obj = json.parseToJsonElement(line).jsonObject
             when (obj.string("recordType")) {
-                "metadata" -> builtAt = obj.long("builtAtEpochMillis")
+                "metadata" -> {
+                    builtAt = obj.long("builtAtEpochMillis")
+                    version = obj.long("formatVersion")
+                    complete = obj["complete"]?.jsonPrimitive?.booleanOrNull ?: false
+                    obj["files"]?.jsonArray?.forEach { value ->
+                        val file = value.jsonObject
+                        files += IndexedFile(file.requiredString("packagePath"),
+                            file.long("packageMtimeMillis") ?: 0L, file.long("packageSize") ?: 0L)
+                    }
+                }
                 "entry" -> entries += IndexedEntry(
                     packagePath = obj.requiredString("packagePath"),
                     relativePath = obj.requiredString("relativePath"),
@@ -387,7 +412,8 @@ internal class ScdbpfPluginIndexer(
                 )
             }
         }
-        return ParsedIndex(builtAt, entries)
+        if (version != 2L) throw PackageError("Index format is outdated; call index_plugins to rebuild it.")
+        return ParsedIndex(builtAt, entries, files, complete)
     }
 
     private fun containerFiles(root: Path): List<Path> =
@@ -545,4 +571,8 @@ private data class IndexedEntry(
 private data class ParsedIndex(
     val builtAtEpochMillis: Long?,
     val entries: List<IndexedEntry>,
+    val files: List<IndexedFile>,
+    val complete: Boolean,
 )
+
+private data class IndexedFile(val packagePath: String, val packageMtimeMillis: Long, val packageSize: Long)

@@ -289,6 +289,7 @@ fun main(): Unit = runBlocking {
                     put("cachePath", result.cachePath)
                     put("fileCount", result.fileCount)
                     put("indexedFileCount", result.indexedFileCount)
+                    put("complete", result.complete)
                     put("entryCount", result.entryCount)
                     put("skippedFileCount", result.skippedFileCount)
                     put("warningCount", result.warningCount)
@@ -316,6 +317,8 @@ fun main(): Unit = runBlocking {
                     put("entryCount", result.entryCount)
                     put("staleIndexedFileCount", result.staleIndexedFileCount)
                     put("missingIndexedFileCount", result.missingIndexedFileCount)
+                    put("unindexedFileCount", result.unindexedFileCount)
+                    put("complete", result.complete)
                     put("builtAtEpochMillis", result.builtAtEpochMillis?.let(::JsonPrimitive) ?: JsonNull)
                 }
             }
@@ -2204,7 +2207,7 @@ private fun indexPluginsInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("rootPath") {
             put("type", "string")
-            put("description", "Filesystem path to a Plugins directory. This is the only tool that recursively scans plugin folders.")
+            put("description", "Filesystem path to a Plugins directory. Reads packages recursively to build an index.")
         }
         putJsonObject("forceRefresh") {
             put("type", "boolean")
@@ -2222,7 +2225,7 @@ private fun indexStatusInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("rootPath") {
             put("type", "string")
-            put("description", "Filesystem path to a Plugins directory previously passed to index_plugins.")
+            put("description", "Filesystem path to an indexed Plugins directory. Walks file metadata to detect added, changed, or missing packages.")
         }
     },
     required = listOf("rootPath"),
@@ -2317,7 +2320,7 @@ private fun readEntryByTgiInputSchema(includeResolveParent: Boolean = false): To
             }
             putJsonObject("rootPath") {
                 put("type", "string")
-                put("description", "Optional indexed Plugins directory for cross-package parent lookup. This never scans folders; call index_plugins first.")
+                put("description", "Optional indexed Plugins directory for cross-package parent lookup. Validates folder metadata for freshness; call index_plugins first.")
             }
         }
     },

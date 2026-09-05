@@ -259,6 +259,7 @@ data class IndexPluginsResult(
     val warningCount: Int,
     val warnings: List<String>,
     val builtAtEpochMillis: Long,
+    val complete: Boolean = false,
 )
 
 @Serializable
@@ -271,6 +272,8 @@ data class IndexStatusResult(
     val staleIndexedFileCount: Int,
     val missingIndexedFileCount: Int,
     val builtAtEpochMillis: Long? = null,
+    val unindexedFileCount: Int = 0,
+    val complete: Boolean = false,
 )
 
 @Serializable

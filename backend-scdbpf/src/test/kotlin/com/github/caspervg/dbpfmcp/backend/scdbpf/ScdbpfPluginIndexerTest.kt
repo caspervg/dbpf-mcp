@@ -40,4 +40,39 @@ class ScdbpfPluginIndexerTest {
         assertEquals(0, result.entryCount)
         assertEquals(0, indexer.searchIndex(SearchIndexRequest(root.toString())).totalMatches)
     }
+
+    @Test
+    fun `status detects added missing empty and capped packages`() {
+        val root = Files.createDirectory(tempDir.resolve("Plugins"))
+        val first = root.resolve("first.dat")
+        writePackage(first)
+        val indexer = ScdbpfPluginIndexer(tempDir.resolve("cache"))
+        assertTrue(indexer.indexPlugins(IndexPluginsRequest(root.toString())).complete)
+        assertTrue(indexer.indexStatus(IndexStatusRequest(root.toString())).complete)
+
+        val added = root.resolve("second.dat")
+        writePackage(added)
+        val status = indexer.indexStatus(IndexStatusRequest(root.toString()))
+        assertEquals(1, status.unindexedFileCount)
+        assertFalse(status.complete)
+        assertIs<IndexedEntryLookup.Unavailable>(indexer.findIndexedEntry(root.toString(), com.github.caspervg.dbpfmcp.core.Tgi(1, 0, 1)))
+
+        val capped = indexer.indexPlugins(IndexPluginsRequest(root.toString(), maxFiles = 1))
+        assertEquals(2, capped.fileCount)
+        assertFalse(capped.complete)
+        assertFalse(indexer.indexStatus(IndexStatusRequest(root.toString())).complete)
+        indexer.indexPlugins(IndexPluginsRequest(root.toString()))
+        Files.delete(added)
+        assertEquals(1, indexer.indexStatus(IndexStatusRequest(root.toString())).missingIndexedFileCount)
+
+        `DbpfFile$`.`MODULE$`.write(CollectionConverters.asScala(emptyList<RawEntry>()), first.toFile(),
+            Option.empty(), Option.empty(), io.github.memo33.scdbpf.`package`.strategy().throwExceptions())
+        indexer.indexPlugins(IndexPluginsRequest(root.toString()))
+        val empty = indexer.indexStatus(IndexStatusRequest(root.toString()))
+        assertEquals(1, empty.fileCount)
+        assertEquals(0, empty.entryCount)
+        assertTrue(empty.complete)
+        writePackage(first)
+        assertEquals(1, indexer.indexStatus(IndexStatusRequest(root.toString())).staleIndexedFileCount)
+    }
 }
