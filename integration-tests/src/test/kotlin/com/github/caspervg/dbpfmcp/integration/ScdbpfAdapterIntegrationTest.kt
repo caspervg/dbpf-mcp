@@ -118,6 +118,14 @@ class ScdbpfAdapterIntegrationTest {
         assertEquals(4, listResult.entries.size)
         assertTrue(listResult.entries.first().compressed != null)
 
+        val originalBytes = java.nio.file.Files.readAllBytes(packagePath)
+        assertFailsWith<java.nio.file.FileAlreadyExistsException> {
+            adapter.exportExemplarText(ExportExemplarTextRequest(
+                packagePath.toString(), Tgi(0x6534284AL, 0L, 0x12345678L), packagePath.toString(),
+            ))
+        }
+        kotlin.test.assertContentEquals(originalBytes, java.nio.file.Files.readAllBytes(packagePath))
+
         val filteredListResult = adapter.listEntries(
             ListEntriesRequest(
                 path = packagePath.toString(),

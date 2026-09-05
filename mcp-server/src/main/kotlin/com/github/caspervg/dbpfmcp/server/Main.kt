@@ -2346,7 +2346,7 @@ private fun exportEntryByTgiInputSchema(): Tool.Input = Tool.Input(
         }
         putJsonObject("outputPath") {
             put("type", "string")
-            put("description", "Filesystem path where the exported file will be written.")
+            put("description", "Filesystem path for a new export file. Existing files are never overwritten.")
         }
     },
     required = listOf("path", "outputPath"),
@@ -2508,7 +2508,7 @@ private fun exportFshPngInputSchema(): Tool.Input = Tool.Input(
         putJsonObject("instance") { put("type", "string") }
         putJsonObject("outputPath") {
             put("type", "string")
-            put("description", "Filesystem path where the PNG will be written.")
+            put("description", "Filesystem path for a new PNG file. Existing files are never overwritten.")
         }
         putJsonObject("elementIndex") {
             put("type", "integer")

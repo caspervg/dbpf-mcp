@@ -189,6 +189,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.Base64
 import javax.imageio.ImageIO
 import java.awt.image.BufferedImage
@@ -2453,7 +2455,7 @@ class ScdbpfAdapter : DbpfService {
     private fun writeBytes(outputPath: String, bytes: ByteArray): Path {
         val path = Path.of(outputPath).toAbsolutePath().normalize()
         path.parent?.let(Files::createDirectories)
-        Files.write(path, bytes)
+        Files.write(path, bytes, CREATE_NEW, WRITE)
         return path
     }
 
