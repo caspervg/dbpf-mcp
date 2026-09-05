@@ -1,6 +1,7 @@
 package com.github.caspervg.dbpfmcp.backend.scdbpf
 
 import com.github.caspervg.dbpfmcp.core.ExplainEntryRequest
+import com.github.caspervg.dbpfmcp.core.DecodeError
 import com.github.caspervg.dbpfmcp.core.ExplainEntryResult
 import com.github.caspervg.dbpfmcp.core.ExplanationField
 import com.github.caspervg.dbpfmcp.core.ExplanationRelationship
@@ -47,7 +48,7 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
         val entry = findEntry(dbpf, request.tgi)
         val tgi = tgiToDomain(entry.tgi())
         val kind = kindForType(tgi.type)
-        return when (kind) {
+        return try { when (kind) {
             KnownEntryKind.EXEMPLAR, KnownEntryKind.COHORT -> explainExemplarLike(request.path, entry, kind)
             KnownEntryKind.LTEXT -> explainLText(request.path, entry, tgi)
             KnownEntryKind.LUA -> explainLua(request.path, entry, tgi)
@@ -56,6 +57,8 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
             KnownEntryKind.FSH -> explainFsh(request.path, entry, tgi)
             KnownEntryKind.PNG -> explainNativeImage(request.path, entry, tgi)
             else -> explainRaw(request.path, entry, tgi, kind)
+        } } catch (exception: Exception) {
+            throw DecodeError("Failed to explain ${formatTgi(tgi)} in ${request.path}: ${exception.message}", exception)
         }
     }
 
