@@ -284,6 +284,10 @@ class ScdbpfAdapter : DbpfService {
         val maxNotableEntries = request.maxNotableEntries ?: 20
         val maxObjectHints = request.maxObjectHints ?: 25
         val warnings = mutableListOf<String>()
+        var omittedWarnings = 0
+        fun warn(message: String) {
+            if (warnings.size < 50) warnings += message else omittedWarnings++
+        }
         val notableEntries = summaries.asSequence()
             .filter { it.kind != KnownEntryKind.UNKNOWN || it.label != null }
             .sortedWith(compareBy<EntrySummary> { notablePriority(it.kind) }.thenBy { it.tgi.type }.thenBy { it.tgi.instance })
@@ -302,7 +306,7 @@ class ScdbpfAdapter : DbpfService {
             .asSequence()
             .map { it as StreamedEntry }
             .filter { tgiToDomain(it.tgi()).type in setOf(SC4TypeIds.EXEMPLAR, SC4TypeIds.COHORT) }
-            .mapNotNull { entry -> inspectExemplarLikeEntry(entry, warnings) }
+            .mapNotNull { entry -> inspectExemplarLikeEntry(entry, ::warn) }
             .take(maxObjectHints)
             .toList()
 
@@ -312,6 +316,7 @@ class ScdbpfAdapter : DbpfService {
         if (objectHints.size == maxObjectHints) {
             warnings += "sc4ObjectHints truncated at $maxObjectHints; use read_exemplar/read_cohort for specific entries."
         }
+        if (omittedWarnings > 0) warnings += "$omittedWarnings additional inspection warnings omitted."
 
         return InspectPackageResult(
             packagePath = File(request.path).absolutePath,
@@ -2245,13 +2250,13 @@ class ScdbpfAdapter : DbpfService {
 
     private fun inspectExemplarLikeEntry(
         entry: StreamedEntry,
-        warnings: MutableList<String>,
+        warn: (String) -> Unit,
     ): Sc4ObjectHint? {
         val tgi = tgiToDomain(entry.tgi())
         val exemplar = try {
             decodeExemplarEntry(entry).content()
         } catch (exception: Exception) {
-            warnings += "Could not decode ${formatTgi(tgi)} for SC4 object hints: ${exception.message}"
+            warn("Could not decode ${formatTgi(tgi)} for SC4 object hints: ${exception.message}")
             return null
         }
         val properties = decodeProperties(exemplar)
@@ -2262,8 +2267,8 @@ class ScdbpfAdapter : DbpfService {
         val parent = exemplar.parent()
         val propertyValues = properties.associate { it.id to it.values }
         val resourceKeys = resourceKeys(propertyValues)
-        warnings += properties.mapNotNull { it.decodeWarning }.map { "${formatTgi(tgi)}: $it" }
-        warnings += resourceKeyWarnings(propertyValues).map { "${formatTgi(tgi)}: $it" }
+        properties.mapNotNull { it.decodeWarning }.forEach { warn("${formatTgi(tgi)}: $it") }
+        resourceKeyWarnings(propertyValues).forEach { warn("${formatTgi(tgi)}: $it") }
         return Sc4ObjectHint(
             tgi = tgi,
             objectClass = objectClassFor(exemplarType, properties),

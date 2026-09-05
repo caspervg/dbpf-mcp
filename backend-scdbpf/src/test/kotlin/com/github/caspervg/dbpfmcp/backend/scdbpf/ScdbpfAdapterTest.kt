@@ -32,4 +32,14 @@ class ScdbpfAdapterTest {
         assertTrue(error.message.orEmpty().contains("6534284A-00000000-00000001"))
         assertNotNull(error.cause)
     }
+
+    @Test
+    fun `inspection caps corrupt entry warnings and reports omissions`() {
+        val path = corruptExemplars(2000)
+        val result = ScdbpfAdapter().inspectPackage(InspectPackageRequest(path.toString()))
+        assertTrue(result.sc4ObjectHints.isEmpty())
+        assertTrue(result.warnings.size <= 53)
+        assertEquals(50, result.warnings.count { it.startsWith("Could not decode") })
+        assertTrue(result.warnings.contains("1950 additional inspection warnings omitted."))
+    }
 }
