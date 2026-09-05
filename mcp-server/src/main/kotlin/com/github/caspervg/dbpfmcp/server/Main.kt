@@ -1822,14 +1822,19 @@ private fun parseTgiArguments(args: JsonObject): Tgi {
 private fun JsonObject.requiredString(name: String): String =
     optionalString(name) ?: throw InputError("Missing required argument: $name")
 
-private fun JsonObject.optionalString(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
-
-private fun JsonObject.requiredArray(name: String): List<JsonElement> =
-    this[name]?.jsonArray?.toList() ?: throw InputError("Missing required argument: $name")
-
-private fun JsonObject.optionalInt(name: String): Int? {
+internal fun JsonObject.optionalString(name: String): String? {
     val element = this[name] ?: return null
-    return element.jsonPrimitive.intOrNull ?: throw InputError("$name must be an integer")
+    return (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: throw InputError("$name must be a string")
+}
+
+internal fun JsonObject.requiredArray(name: String): List<JsonElement> =
+    (this[name] as? JsonArray)?.toList() ?: throw InputError("$name must be an array")
+
+internal fun JsonObject.optionalInt(name: String): Int? {
+    val element = this[name] ?: return null
+    return (element as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+        ?: throw InputError("$name must be an integer")
 }
 
 private fun JsonObject.optionalIntInRange(
@@ -1845,7 +1850,11 @@ private fun JsonObject.optionalIntInRange(
     return value
 }
 
-private fun JsonObject.optionalBoolean(name: String): Boolean? = this[name]?.jsonPrimitive?.booleanOrNull
+internal fun JsonObject.optionalBoolean(name: String): Boolean? {
+    val element = this[name] ?: return null
+    return (element as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+        ?: throw InputError("$name must be a boolean")
+}
 
 private fun tgiJson(tgi: Tgi): JsonObject = buildJsonObject {
     put("type", formatHex32(tgi.type))
