@@ -39,6 +39,11 @@ import scala.jdk.javaapi.CollectionConverters
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
@@ -97,8 +102,7 @@ internal class ScdbpfPluginIndexer(
         }
 
         cachePath.parent.createDirectories()
-        cachePath.writeLines(
-            buildList {
+        val lines = buildList {
                 add(
                     json.encodeToString(
                         JsonObject.serializer(),
@@ -115,8 +119,14 @@ internal class ScdbpfPluginIndexer(
                     )
                 )
                 records.forEach { add(json.encodeToString(JsonObject.serializer(), it)) }
-            }
-        )
+        }
+        val temporary = Files.createTempFile(cachePath.parent, cachePath.fileName.toString(), ".tmp")
+        try {
+            temporary.writeLines(lines)
+            withIndexLock(cachePath) { Files.move(temporary, cachePath, ATOMIC_MOVE, REPLACE_EXISTING) }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
 
         return IndexPluginsResult(
             rootPath = root.absolutePathString(),
@@ -372,13 +382,13 @@ internal class ScdbpfPluginIndexer(
         )
     }
 
-    private fun readIndex(cachePath: Path): ParsedIndex {
+    private fun readIndex(cachePath: Path): ParsedIndex = try {
         var builtAt: Long? = null
         var complete = false
         var version: Long? = null
         val files = mutableListOf<IndexedFile>()
         val entries = mutableListOf<IndexedEntry>()
-        cachePath.readLines().forEach { line ->
+        withIndexLock(cachePath) { cachePath.readLines() }.forEach { line ->
             if (line.isBlank()) return@forEach
             val obj = json.parseToJsonElement(line).jsonObject
             when (obj.string("recordType")) {
@@ -413,7 +423,9 @@ internal class ScdbpfPluginIndexer(
             }
         }
         if (version != 2L) throw PackageError("Index format is outdated; call index_plugins to rebuild it.")
-        return ParsedIndex(builtAt, entries, files, complete)
+        ParsedIndex(builtAt, entries, files, complete)
+    } catch (exception: Exception) {
+        throw PackageError("Cannot read index ${cachePath.absolutePathString()}; call index_plugins to rebuild it. ${exception.message}", exception)
     }
 
     private fun containerFiles(root: Path): List<Path> =
@@ -424,6 +436,17 @@ internal class ScdbpfPluginIndexer(
                 .sorted(compareBy<Path> { root.relativize(it).toString().lowercase() })
                 .toList()
         }
+
+    private fun <T> withIndexLock(cachePath: Path, action: () -> T): T = synchronized(indexIoLock) {
+        FileChannel.open(cachePath.resolveSibling("${cachePath.fileName}.lock"), CREATE, WRITE).use { channel ->
+            channel.lock().use { action() }
+        }
+    }
+
+    companion object {
+        // ponytail: serialize cache IO in this JVM; use per-index monitors if contention matters.
+        private val indexIoLock = Any()
+    }
 
     private fun isContainerFile(path: Path): Boolean =
         path.name.lowercase().let {

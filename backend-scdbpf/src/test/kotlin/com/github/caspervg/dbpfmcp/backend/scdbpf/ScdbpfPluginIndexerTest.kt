@@ -75,4 +75,30 @@ class ScdbpfPluginIndexerTest {
         writePackage(first)
         assertEquals(1, indexer.indexStatus(IndexStatusRequest(root.toString())).staleIndexedFileCount)
     }
+
+    @Test
+    fun `concurrent rebuilds leave complete readable snapshots`() {
+        val root = Files.createDirectory(tempDir.resolve("Plugins"))
+        writePackage(root.resolve("test.dat"))
+        val cache = tempDir.resolve("cache")
+        val indexer = ScdbpfPluginIndexer(cache)
+        val initial = indexer.indexPlugins(IndexPluginsRequest(root.toString()))
+        java.util.concurrent.Executors.newFixedThreadPool(3).use { pool ->
+            val tasks = (0..2).map { task ->
+                pool.submit {
+                    val other = ScdbpfPluginIndexer(cache)
+                    repeat(10) {
+                        if (task < 2) other.indexPlugins(IndexPluginsRequest(root.toString()))
+                        assertEquals(2, other.searchIndex(SearchIndexRequest(root.toString())).totalMatches)
+                    }
+                }
+            }
+            tasks.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+        Files.list(cache).use { paths -> assertFalse(paths.anyMatch { it.toString().endsWith(".tmp") }) }
+        Files.writeString(Path.of(initial.cachePath), "{broken")
+        val error = assertFailsWith<PackageError> { indexer.searchIndex(SearchIndexRequest(root.toString())) }
+        assertTrue(error.message.orEmpty().contains("call index_plugins"))
+        assertTrue(indexer.indexPlugins(IndexPluginsRequest(root.toString())).complete)
+    }
 }
