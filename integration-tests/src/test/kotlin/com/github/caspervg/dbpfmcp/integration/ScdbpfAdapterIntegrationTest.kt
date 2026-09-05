@@ -1079,6 +1079,35 @@ class ScdbpfAdapterIntegrationTest {
         kotlin.test.assertContentEquals(png, java.util.Base64.getDecoder().decode(image.payloadBase64))
     }
 
+    @Test
+    fun `resource interpretation agrees across exemplar inspection and explanation`() {
+        val path = tempDir.resolve("resource-keys.dat")
+        val tgi = ScTgi.apply(0x6534284A, 0, 1)
+        val exemplar = parseTextExemplar("""
+            EQZT1###
+            ParentCohort=Key:{0,0,0}
+            PropCount=3
+            0x27812820:{"RKT0"}=Uint32:3:{0x5AD0E817,0xBADB57F1,0x12340000}
+            0x27812821:{"RKT1"}=Uint32:3:{0x5AD0E817,0xBADB57F1,0x98760000}
+            0x27812840:{"Demand"}=Uint32:6:{0x1010,1,0x1020,2,0x1030,3}
+        """.trimIndent(), tgi)
+        ScDbpfFileObject.`MODULE$`.write(
+            CollectionConverters.asScala(listOf(BufferedEntry.apply(tgi, exemplar, false))),
+            path.toFile(), Option.empty(), Option.empty(),
+            io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+        )
+        val adapter = ScdbpfAdapter()
+        val expected = listOf(Tgi(0x5AD0E817L, 0xBADB57F1L, 0x12340000L))
+        val read = adapter.readExemplar(ReadExemplarRequest(path.toString(), Tgi(0x6534284AL, 0, 1)))
+        assertEquals(null, read.properties.single { it.id == 0x27812840L }.semanticType)
+        assertTrue(read.warnings.single().contains("takes precedence"))
+        val inspected = adapter.inspectPackage(InspectPackageRequest(path.toString()))
+        assertEquals(expected, inspected.sc4ObjectHints.single().resourceKeys)
+        assertTrue(inspected.warnings.any { it.contains("takes precedence") })
+        val explained = adapter.explainEntry(ExplainEntryRequest(path.toString(), Tgi(0x6534284AL, 0, 1)))
+        assertEquals(expected, explained.relationships.filter { it.kind == "resourceKey" }.map { it.tgi })
+    }
+
     private fun createProperty(value: Any): DbpfProperty.PropertyList<*> {
         val valueTypeModule = Class.forName("io.github.memo33.scdbpf.DbpfProperty\$ValueType\$")
             .getField("MODULE$")

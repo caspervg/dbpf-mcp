@@ -61,7 +61,7 @@ class SC4SemanticsTest {
         )
 
         assertNotNull(decoded)
-        assertEquals("resourceKeyList", decoded.semanticType)
+        assertEquals("resourceKey", decoded.semanticType)
         val interpretation = decoded.interpretation.toString()
         assertEquals(true, interpretation.contains("5AD0E817"))
         assertEquals(true, interpretation.contains("S3D"))

@@ -390,6 +390,7 @@ fun main(): Unit = runBlocking {
                     put("tgi", tgiJson(result.tgi))
                     put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
                     put("exemplarName", result.exemplarName?.let(::JsonPrimitive) ?: JsonNull)
+                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
                     putJsonArray("parentChain") {
                         result.parentChain.forEach { add(parentChainItemJson(it)) }
                     }
@@ -412,6 +413,7 @@ fun main(): Unit = runBlocking {
                     put("tgi", tgiJson(result.tgi))
                     put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
                     put("cohortName", result.cohortName?.let(::JsonPrimitive) ?: JsonNull)
+                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
                     putJsonArray("parentChain") {
                         result.parentChain.forEach { add(parentChainItemJson(it)) }
                     }

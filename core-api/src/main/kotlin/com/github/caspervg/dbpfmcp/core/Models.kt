@@ -60,6 +60,7 @@ data class ExemplarModel(
     val exemplarName: String? = null,
     val properties: List<ExemplarProperty>,
     val parentChain: List<ParentChainItem> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 @Serializable
@@ -69,6 +70,7 @@ data class CohortModel(
     val cohortName: String? = null,
     val properties: List<ExemplarProperty>,
     val parentChain: List<ParentChainItem> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 @Serializable

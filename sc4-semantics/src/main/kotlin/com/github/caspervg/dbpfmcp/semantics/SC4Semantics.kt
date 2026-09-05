@@ -70,14 +70,6 @@ private val exemplarTypeLabels = mapOf(
     0x0000002BL to "Graph Control",
 )
 
-private val resourceKeyPropertyIds = setOf(
-    0x27812820L,
-    0x27812821L,
-    0x27812822L,
-    0x2781282AL,
-    0x27812832L,
-)
-
 fun kindForType(type: Long): KnownEntryKind = knownTypeKinds[type] ?: KnownEntryKind.UNKNOWN
 
 fun propertyDefinition(propertyId: Long): PropertyDefinition? = PropertyRegistry.instance.propertyById(propertyId)
@@ -229,21 +221,5 @@ private fun semanticInterpretation(
             put("label", exemplarTypeLabels[value] ?: "Unknown")
         }
     }
-    if (propertyId in resourceKeyPropertyIds && values.size >= 3 && values.size % 3 == 0) {
-        val keys = values.chunked(3).map { chunk ->
-            val type = chunk[0].decimal ?: 0L
-            val group = chunk[1].decimal ?: 0L
-            val instance = chunk[2].decimal ?: 0L
-            buildJsonObject {
-                put("tgi", buildJsonObject {
-                    put("type", formatHex32(type))
-                    put("group", formatHex32(group))
-                    put("instance", formatHex32(instance))
-                })
-                put("kind", kindForType(type).name)
-            }
-        }
-        return "resourceKeyList" to kotlinx.serialization.json.JsonArray(keys)
-    }
-    return null
+    return decodeResourceKey(propertyId, values.map { it.normalized })?.let { "resourceKey" to it.interpretation }
 }

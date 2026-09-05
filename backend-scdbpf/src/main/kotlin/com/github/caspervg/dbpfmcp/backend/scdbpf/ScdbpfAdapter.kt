@@ -137,6 +137,8 @@ import com.github.caspervg.dbpfmcp.semantics.describeProperty
 import com.github.caspervg.dbpfmcp.semantics.kindForType
 import com.github.caspervg.dbpfmcp.semantics.maybeExemplarName
 import com.github.caspervg.dbpfmcp.semantics.propertyName
+import com.github.caspervg.dbpfmcp.semantics.resourceKeys
+import com.github.caspervg.dbpfmcp.semantics.resourceKeyWarnings
 import com.github.caspervg.dbpfmcp.semantics.typesAreCompatible
 import io.github.memo33.passera.unsigned.UByte
 import io.github.memo33.passera.unsigned.UInt
@@ -207,19 +209,6 @@ class ScdbpfAdapter : DbpfService {
     private val entryExplainer = ScdbpfEntryExplainer(pluginIndexer)
     private val rulTools = RulTools(pluginIndexer, ::readTextEntry)
     private val json = Json { prettyPrint = true }
-
-    private val resourceKeyPropertyIds = setOf(
-        0x27812820L,
-        0x27812821L,
-        0x27812822L,
-        0x2781282AL,
-        0x27812832L,
-        0x27812840L,
-        0x27812841L,
-        0x27812843L,
-        0x27812844L,
-        0x27812845L,
-    )
 
     override fun listEntries(request: ListEntriesRequest): ListEntriesResult {
         validatePaging(request)
@@ -397,6 +386,7 @@ class ScdbpfAdapter : DbpfService {
             parentCohort = if (isBlankTgi(parent)) null else tgiToDomain(parent),
             exemplarName = exemplarName,
             properties = properties,
+            warnings = resourceKeyWarnings(properties.associate { it.id to it.values }),
             parentChain = if (request.resolveParent) {
                 resolveParentChain(dbpf, parent, request.path, request.rootPath)
             } else {
@@ -435,6 +425,7 @@ class ScdbpfAdapter : DbpfService {
             parentCohort = if (isBlankTgi(parent)) null else tgiToDomain(parent),
             cohortName = cohortName,
             properties = properties,
+            warnings = resourceKeyWarnings(properties.associate { it.id to it.values }),
             parentChain = if (request.resolveParent) {
                 resolveParentChain(dbpf, parent, request.path, request.rootPath)
             } else {
@@ -2279,9 +2270,9 @@ class ScdbpfAdapter : DbpfService {
             ?.firstOrNull()
             ?.label
         val parent = exemplar.parent()
-        val resourceKeys = properties
-            .filter { it.id in resourceKeyPropertyIds }
-            .flatMap(::resourceKeysFromProperty)
+        val propertyValues = properties.associate { it.id to it.values }
+        val resourceKeys = resourceKeys(propertyValues)
+        warnings += resourceKeyWarnings(propertyValues).map { "${formatTgi(tgi)}: $it" }
         return Sc4ObjectHint(
             tgi = tgi,
             objectClass = objectClassFor(exemplarType, properties),
@@ -2318,15 +2309,6 @@ class ScdbpfAdapter : DbpfService {
             ?.firstOrNull()
             ?.jsonPrimitive
             ?.contentOrNull
-
-    private fun resourceKeysFromProperty(property: ExemplarProperty): List<Tgi> {
-        val values = property.values.mapNotNull { value ->
-            (value as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull()
-        }
-        return values.chunked(3)
-            .filter { it.size == 3 }
-            .map { Tgi(type = it[0], group = it[1], instance = it[2]) }
-    }
 
     private fun resolveParentChain(
         dbpf: io.github.memo33.scdbpf.DbpfFile,
