@@ -1108,6 +1108,38 @@ class ScdbpfAdapterIntegrationTest {
         assertEquals(expected, explained.relationships.filter { it.kind == "resourceKey" }.map { it.tgi })
     }
 
+    @Test
+    fun `bad property interpretation preserves exemplar and cohort raw values`() {
+        val adapter = ScdbpfAdapter()
+        for (isCohort in listOf(false, true)) {
+            val type = if (isCohort) 0x05342861 else 0x6534284A
+            val path = tempDir.resolve("mismatch-$isCohort.dat")
+            val props = CollectionConverters.asScala(listOf(
+                Tuple2(UInt(0x20), createProperty("Still readable")),
+                Tuple2(UInt(0x27812844), createProperty(UInt(7))),
+                Tuple2(UInt(0x27812810), createProperty(Float.NaN)),
+            ))
+            val exemplar = ScExemplarObject.`MODULE$`.apply(ScTgi.Blank(), isCohort, props)
+            ScDbpfFileObject.`MODULE$`.write(
+                CollectionConverters.asScala(listOf(BufferedEntry.apply(ScTgi.apply(type, 0, 1), exemplar, false))),
+                path.toFile(), Option.empty(), Option.empty(),
+                io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+            )
+            val tgi = Tgi(type.toLong(), 0, 1)
+            val properties = if (isCohort) adapter.readCohort(ReadCohortRequest(path.toString(), tgi)).properties
+                else adapter.readExemplar(ReadExemplarRequest(path.toString(), tgi)).properties
+            assertEquals(3, properties.size)
+            val mismatched = properties.single { it.id == 0x27812844L }
+            assertEquals(false, mismatched.typeMatchesExpected)
+            assertEquals(7L, mismatched.decodedValues!!.single().decimal)
+            assertNotNull(mismatched.decodeWarning)
+            val nonfinite = properties.single { it.id == 0x27812810L }
+            assertEquals(kotlinx.serialization.json.JsonPrimitive("NaN"), nonfinite.values.single())
+            assertNotNull(nonfinite.decodeWarning)
+            assertEquals("Still readable", adapter.inspectPackage(InspectPackageRequest(path.toString())).sc4ObjectHints.single().name)
+        }
+    }
+
     private fun createProperty(value: Any): DbpfProperty.PropertyList<*> {
         val valueTypeModule = Class.forName("io.github.memo33.scdbpf.DbpfProperty\$ValueType\$")
             .getField("MODULE$")
@@ -1115,6 +1147,7 @@ class ScdbpfAdapterIntegrationTest {
         val methodName = when (value) {
             is String -> "String"
             is UInt -> "Uint32"
+            is Float -> "Float32"
             else -> error("Unsupported fixture property value: ${value::class.qualifiedName}")
         }
         val valueType = valueTypeModule.javaClass.getMethod(methodName).invoke(valueTypeModule)

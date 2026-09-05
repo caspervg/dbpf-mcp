@@ -51,6 +51,7 @@ data class ExemplarProperty(
     val semanticType: String? = null,
     val interpretation: JsonElement? = null,
     val rawHex: String? = null,
+    val decodeWarning: String? = null,
 )
 
 @Serializable

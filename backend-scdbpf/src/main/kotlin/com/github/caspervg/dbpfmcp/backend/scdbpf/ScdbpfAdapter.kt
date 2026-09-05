@@ -2262,6 +2262,7 @@ class ScdbpfAdapter : DbpfService {
         val parent = exemplar.parent()
         val propertyValues = properties.associate { it.id to it.values }
         val resourceKeys = resourceKeys(propertyValues)
+        warnings += properties.mapNotNull { it.decodeWarning }.map { "${formatTgi(tgi)}: $it" }
         warnings += resourceKeyWarnings(propertyValues).map { "${formatTgi(tgi)}: $it" }
         return Sc4ObjectHint(
             tgi = tgi,
@@ -2567,17 +2568,26 @@ class ScdbpfAdapter : DbpfService {
             val propertyId = id.toLong()
             val expectedType = canonicalPropertyType(describeProperty(propertyId)?.type)
             val values = propertyValues(propertyList)
-            val decoded = decodePropertyValue(propertyId, values)
+            val actualType = propertyList.valueType().toString()
+            val typeMatchesExpected = typesAreCompatible(actualType, expectedType)
+            var warning = if (typeMatchesExpected == false) "Stored type $actualType differs from registry type $expectedType; registry semantics omitted." else null
+            val decoded = try {
+                decodePropertyValue(propertyId, values, actualType)
+            } catch (exception: Exception) {
+                warning = "Could not interpret property ${formatHex32(propertyId)}: ${exception.message}; raw values preserved."
+                null
+            }
             ExemplarProperty(
                 id = propertyId,
                 name = propertyName(propertyId),
-                valueType = propertyList.valueType().toString(),
+                valueType = actualType,
                 expectedType = expectedType,
-                typeMatchesExpected = typesAreCompatible(propertyList.valueType().toString(), expectedType),
+                typeMatchesExpected = typeMatchesExpected,
                 values = values,
                 decodedValues = decoded?.values,
                 semanticType = decoded?.semanticType,
                 interpretation = decoded?.interpretation,
+                decodeWarning = warning,
             )
         }
 
@@ -2593,8 +2603,8 @@ class ScdbpfAdapter : DbpfService {
         is Boolean -> JsonPrimitive(value)
         is Int -> JsonPrimitive(value.toLong())
         is Long -> JsonPrimitive(value)
-        is Float -> JsonPrimitive(value.toDouble())
-        is Double -> JsonPrimitive(value)
+        is Float -> if (value.isFinite()) JsonPrimitive(value.toDouble()) else JsonPrimitive(value.toString())
+        is Double -> if (value.isFinite()) JsonPrimitive(value) else JsonPrimitive(value.toString())
         is UInt -> JsonPrimitive(value.toLong())
         is UShort -> JsonPrimitive(value.toInt())
         is ScTgi -> JsonArray(

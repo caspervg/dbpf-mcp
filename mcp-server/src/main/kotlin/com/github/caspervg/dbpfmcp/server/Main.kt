@@ -1980,6 +1980,7 @@ private fun propertyJson(property: ExemplarProperty): JsonObject = buildJsonObje
     put("semanticType", property.semanticType?.let(::JsonPrimitive) ?: JsonNull)
     put("interpretation", property.interpretation ?: JsonNull)
     put("rawHex", property.rawHex?.let(::JsonPrimitive) ?: JsonNull)
+    put("decodeWarning", property.decodeWarning?.let(::JsonPrimitive) ?: JsonNull)
 }
 
 private fun imageEntryJson(image: com.github.caspervg.dbpfmcp.core.ImageEntryModel): JsonObject = buildJsonObject {

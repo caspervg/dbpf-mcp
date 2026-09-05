@@ -104,12 +104,13 @@ fun typesAreCompatible(actualType: String, expectedType: String?): Boolean? {
     return canonicalActual == canonicalExpected
 }
 
-fun decodePropertyValue(propertyId: Long, values: List<JsonElement>): DecodedPropertyModel? {
+fun decodePropertyValue(propertyId: Long, values: List<JsonElement>, actualType: String? = null): DecodedPropertyModel? {
     val property = describeProperty(propertyId) ?: return null
     val decodedValues = values.mapIndexed { index, raw ->
-        decodeValue(index, raw, canonicalPropertyType(property.type), propertyId)
+        decodeValue(index, raw, canonicalPropertyType(actualType ?: property.type), propertyId)
     }
-    val semanticInterpretation = semanticInterpretation(propertyId, decodedValues)
+    val semanticInterpretation = if (actualType != null && typesAreCompatible(actualType, property.type) == false) null
+        else semanticInterpretation(propertyId, decodedValues)
     return DecodedPropertyModel(
         property = property,
         values = decodedValues,
@@ -164,7 +165,7 @@ private fun decodeValue(index: Int, raw: JsonElement, expectedType: String?, pro
         )
     }
     "Float32" -> {
-        val doubleValue = raw.jsonPrimitive.doubleOrNull
+        val doubleValue = raw.jsonPrimitive.doubleOrNull?.takeIf(Double::isFinite)
             ?: throw InputError("Value at index $index is not a valid Float32: ${raw.jsonPrimitive.content}")
         DecodedPropertyValue(
             index = index,
