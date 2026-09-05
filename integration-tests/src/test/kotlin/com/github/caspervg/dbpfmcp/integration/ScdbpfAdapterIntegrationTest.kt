@@ -1056,6 +1056,29 @@ class ScdbpfAdapterIntegrationTest {
         assertTrue(fileError.message.orEmpty().contains("directory"))
     }
 
+    @Test
+    fun `reads QFS compressed native PNG`() {
+        val output = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", output)
+        // Trailing bytes are legal to ignore when reading PNG and make QFS compression deterministic.
+        val png = output.toByteArray() + ByteArray(4096)
+        val path = tempDir.resolve("compressed-png.dat")
+        val tgi = ScTgi.apply(0x856DDBAC.toInt(), 0, 1)
+        ScDbpfFileObject.`MODULE$`.write(
+            CollectionConverters.asScala(listOf(BufferedEntry.apply(tgi, RawType.apply(png), true))),
+            path.toFile(), Option.empty(), Option.empty(),
+            io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+        )
+        val adapter = ScdbpfAdapter()
+        assertEquals(true, adapter.listEntries(ListEntriesRequest(path.toString(), kindFilter = KnownEntryKind.PNG)).entries.single().compressed)
+        val image = adapter.readImageEntry(com.github.caspervg.dbpfmcp.core.ReadImageEntryRequest(
+            path.toString(), Tgi(0x856DDBACL, 0, 1),
+        ))
+        assertEquals(2, image.width)
+        assertEquals(2, image.height)
+        kotlin.test.assertContentEquals(png, java.util.Base64.getDecoder().decode(image.payloadBase64))
+    }
+
     private fun createProperty(value: Any): DbpfProperty.PropertyList<*> {
         val valueTypeModule = Class.forName("io.github.memo33.scdbpf.DbpfProperty\$ValueType\$")
             .getField("MODULE$")

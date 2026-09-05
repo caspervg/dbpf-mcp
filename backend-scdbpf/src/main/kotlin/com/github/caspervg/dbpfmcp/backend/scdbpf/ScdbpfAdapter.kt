@@ -2543,7 +2543,7 @@ class ScdbpfAdapter : DbpfService {
         } catch (exception: Exception) {
             throw DecodeError("Failed to read PNG ${tgi}", exception)
         }
-        val bytes = Input.slurpBytes(rawEntry.input(), handler) as ByteArray
+        val bytes = io.github.memo33.scdbpf.DbpfPackager.decompress(Input.slurpBytes(rawEntry.input(), handler) as ByteArray)
         val image: BufferedImage = ImageIO.read(ByteArrayInputStream(bytes))
             ?: throw DecodeError("Failed to decode PNG ${tgi}: unsupported image data")
         return ImageEntryModel(
