@@ -47,7 +47,11 @@ import kotlin.io.path.name
 import kotlin.io.path.readLines
 import kotlin.io.path.writeLines
 
-internal class ScdbpfPluginIndexer {
+internal class ScdbpfPluginIndexer(
+    private val cacheRoot: Path = System.getenv("DBPF_MCP_INDEX_DIR")
+        ?.takeIf(String::isNotBlank)?.let(Path::of)
+        ?: Path.of(System.getProperty("user.home"), ".cache", "dbpf-mcp", "indexes"),
+) {
     private val handler: ExceptionHandler = io.github.memo33.scdbpf.`package`.strategy().throwExceptions()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -73,10 +77,11 @@ internal class ScdbpfPluginIndexer {
                 val stat = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes::class.java)
                 val dbpf = DbpfFile.read(file.toFile(), handler) as DbpfFile
                 val entries = CollectionConverters.asJava(dbpf.entries()).map { it as StreamedEntry }
-                entryCount += entries.size
-                entries.forEach { entry ->
-                    records += indexRecord(root, file, stat.lastModifiedTime().toMillis(), stat.size(), entry)
+                val fileRecords = entries.map { entry ->
+                    indexRecord(root, file, stat.lastModifiedTime().toMillis(), stat.size(), entry)
                 }
+                records += fileRecords
+                entryCount += fileRecords.size
             } catch (exception: Exception) {
                 skippedFiles += 1
                 warnings += "Skipped ${file.absolutePathString()}: ${exception.message ?: exception::class.simpleName}"
@@ -244,7 +249,7 @@ internal class ScdbpfPluginIndexer {
         } else {
             null
         }
-        val rawEntry = runCatching { entry.toRawEntry(handler) as RawEntry }.getOrNull()
+        val rawEntry = entry.toRawEntry(handler) as RawEntry
         return buildJsonObject {
             put("recordType", "entry")
             put("rootPath", root.absolutePathString())
@@ -258,7 +263,7 @@ internal class ScdbpfPluginIndexer {
             put("kind", kind.name)
             put("label", entry.tgi().label().takeIf(String::isNotBlank)?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
             put("size", entry.size().toLong())
-            put("compressed", rawEntry?.compressed()?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
+            put("compressed", rawEntry.compressed())
             if (hint != null) {
                 put("exemplarName", hint.name?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
                 put("exemplarType", hint.exemplarType?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
@@ -414,10 +419,6 @@ internal class ScdbpfPluginIndexer {
     }
 
     private fun indexPath(root: Path): Path {
-        val cacheRoot = System.getenv("DBPF_MCP_INDEX_DIR")
-            ?.takeIf(String::isNotBlank)
-            ?.let(Path::of)
-            ?: Path.of(System.getProperty("user.home"), ".cache", "dbpf-mcp", "indexes")
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(root.absolutePathString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
