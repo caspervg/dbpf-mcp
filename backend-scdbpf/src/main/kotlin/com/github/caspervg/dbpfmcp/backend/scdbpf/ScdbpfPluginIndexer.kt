@@ -145,7 +145,7 @@ internal class ScdbpfPluginIndexer(
     fun indexStatus(request: IndexStatusRequest): IndexStatusResult {
         val root = validateRoot(request.rootPath)
         val cachePath = indexPath(root)
-        if (!cachePath.exists()) {
+        if (!indexExists(cachePath)) {
             return IndexStatusResult(
                 rootPath = root.absolutePathString(),
                 cachePath = cachePath.absolutePathString(),
@@ -191,7 +191,7 @@ internal class ScdbpfPluginIndexer(
     fun searchIndex(request: SearchIndexRequest): SearchIndexResult {
         val root = validateRoot(request.rootPath)
         val cachePath = indexPath(root)
-        if (!cachePath.exists()) {
+        if (!indexExists(cachePath)) {
             throw InputError("Index not found for ${root.absolutePathString()}; call index_plugins first.")
         }
         val limit = request.limit ?: 50
@@ -243,7 +243,7 @@ internal class ScdbpfPluginIndexer(
     ): IndexedEntryLookup {
         val root = validateRoot(rootPath)
         val cachePath = indexPath(root)
-        if (!cachePath.exists()) {
+        if (!indexExists(cachePath)) {
             return IndexedEntryLookup.Unavailable("Index not found for ${root.absolutePathString()}; call index_plugins first.")
         }
         val status = indexStatus(IndexStatusRequest(root.absolutePathString()))
@@ -441,6 +441,9 @@ internal class ScdbpfPluginIndexer(
             channel.lock().use { action() }
         }
     }
+
+    private fun indexExists(cachePath: Path): Boolean =
+        cachePath.parent.exists() && withIndexLock(cachePath) { cachePath.exists() }
 
     companion object {
         // ponytail: serialize cache IO in this JVM; use per-index monitors if contention matters.
