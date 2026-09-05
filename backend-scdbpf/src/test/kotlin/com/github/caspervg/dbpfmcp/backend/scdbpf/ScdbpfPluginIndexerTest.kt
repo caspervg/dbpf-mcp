@@ -101,4 +101,24 @@ class ScdbpfPluginIndexerTest {
         assertTrue(error.message.orEmpty().contains("call index_plugins"))
         assertTrue(indexer.indexPlugins(IndexPluginsRequest(root.toString())).complete)
     }
+
+    @Test
+    fun `listing skips payload IO for excluded and paged entries`() {
+        val path = tempDir.resolve("metadata.dat")
+        writePackage(path)
+        RandomAccessFile(path.toFile(), "rw").use { file ->
+            file.seek(40)
+            val indexOffset = Integer.reverseBytes(file.readInt()).toLong()
+            file.seek(indexOffset + 4)
+            file.writeInt(Integer.reverseBytes(42))
+            file.seek(indexOffset + 12)
+            file.writeInt(Integer.reverseBytes(1_000_000))
+            file.seek(indexOffset + 20 + 16)
+            file.writeInt(Integer.reverseBytes(1_000_000))
+        }
+        val adapter = ScdbpfAdapter()
+        assertEquals(1, adapter.listEntries(ListEntriesRequest(path.toString(), groupFilter = 0)).entries.size)
+        assertEquals(1, adapter.listEntries(ListEntriesRequest(path.toString(), offset = 1)).entries.size)
+        assertTrue(adapter.listEntries(ListEntriesRequest(path.toString(), limit = 0)).entries.isEmpty())
+    }
 }

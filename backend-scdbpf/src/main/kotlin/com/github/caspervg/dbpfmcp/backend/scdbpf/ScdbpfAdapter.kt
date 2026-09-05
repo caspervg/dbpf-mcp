@@ -221,23 +221,13 @@ class ScdbpfAdapter : DbpfService {
         val labelContains = request.labelContains
 
         val filtered = entries.asSequence()
-            .map { entry ->
-                val tgi = tgiToDomain(entry.tgi())
-                val rawEntry = entry.toRawEntry(handler) as RawEntry
-                EntrySummary(
-                    tgi = tgi,
-                    kind = kindForType(tgi.type),
-                    size = entry.size().toLong(),
-                    compressed = rawEntry.compressed(),
-                    label = entry.tgi().label().takeIf(String::isNotBlank),
-                )
-            }
-            .filter { request.typeFilter == null || it.tgi.type == request.typeFilter }
-            .filter { request.groupFilter == null || it.tgi.group == request.groupFilter }
-            .filter { request.kindFilter == null || it.kind == request.kindFilter }
-            .filter { labelContains == null || (it.label?.contains(labelContains, ignoreCase = true) == true) }
+            .filter { request.typeFilter == null || tgiToDomain(it.tgi()).type == request.typeFilter }
+            .filter { request.groupFilter == null || tgiToDomain(it.tgi()).group == request.groupFilter }
+            .filter { request.kindFilter == null || kindForType(tgiToDomain(it.tgi()).type) == request.kindFilter }
+            .filter { labelContains == null || it.tgi().label().contains(labelContains, ignoreCase = true) }
             .drop(offset)
             .let { sequence -> if (limit != null) sequence.take(limit) else sequence }
+            .map(::entrySummary)
             .toList()
 
         return ListEntriesResult(
@@ -2213,18 +2203,18 @@ class ScdbpfAdapter : DbpfService {
     }
 
     private fun packageEntrySummaries(dbpf: io.github.memo33.scdbpf.DbpfFile): List<EntrySummary> =
-        CollectionConverters.asJava(dbpf.entries()).map { entry ->
-            entry as StreamedEntry
-            val tgi = tgiToDomain(entry.tgi())
-            val rawEntry = entry.toRawEntry(handler) as RawEntry
-            EntrySummary(
-                tgi = tgi,
-                kind = kindForType(tgi.type),
-                size = entry.size().toLong(),
-                compressed = rawEntry.compressed(),
-                label = entry.tgi().label().takeIf(String::isNotBlank),
-            )
-        }
+        CollectionConverters.asJava(dbpf.entries()).map { entrySummary(it as StreamedEntry) }
+
+    private fun entrySummary(entry: StreamedEntry): EntrySummary {
+        val tgi = tgiToDomain(entry.tgi())
+        return EntrySummary(
+            tgi = tgi,
+            kind = kindForType(tgi.type),
+            size = entry.size().toLong(),
+            compressed = entry.isCompressed(),
+            label = entry.tgi().label().takeIf(String::isNotBlank),
+        )
+    }
 
     private fun notablePriority(kind: KnownEntryKind): Int = when (kind) {
         KnownEntryKind.EXEMPLAR -> 0

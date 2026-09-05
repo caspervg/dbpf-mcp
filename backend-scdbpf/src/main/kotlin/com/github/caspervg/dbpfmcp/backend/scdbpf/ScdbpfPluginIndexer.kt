@@ -272,7 +272,6 @@ internal class ScdbpfPluginIndexer(
         } else {
             null
         }
-        val rawEntry = entry.toRawEntry(handler) as RawEntry
         return buildJsonObject {
             put("recordType", "entry")
             put("rootPath", root.absolutePathString())
@@ -286,7 +285,7 @@ internal class ScdbpfPluginIndexer(
             put("kind", kind.name)
             put("label", entry.tgi().label().takeIf(String::isNotBlank)?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
             put("size", entry.size().toLong())
-            put("compressed", rawEntry.compressed())
+            put("compressed", entry.isCompressed())
             if (hint != null) {
                 put("exemplarName", hint.name?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
                 put("exemplarType", hint.exemplarType?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
