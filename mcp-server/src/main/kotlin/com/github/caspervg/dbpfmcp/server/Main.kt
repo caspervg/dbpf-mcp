@@ -2823,10 +2823,9 @@ private fun writeFshInputSchema(): Tool.Input = Tool.Input(
                                     put("type", "string")
                                     put(
                                         "description",
-                                        "One of Dxt1, Dxt3, A8R8G8B8, A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4. " +
-                                            "Dxt1/Dxt3 require image width and height to be multiples of 4. " +
-                                            "(Dxt5 encoding is not supported by the bundled scdbpf version; decoding " +
-                                            "existing Dxt5 entries via read_fsh/export_fsh_png is unaffected.)",
+                                        "One of Dxt1, Dxt3, Dxt5, A8R8G8B8, A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4. " +
+                                            "Dxt1/Dxt3/Dxt5 require image width and height to be multiples of 4. " +
+                                            "Use Dxt5 for smooth alpha (overlays, decals), Dxt3 for sharp alpha.",
                                     )
                                 }
                                 putJsonObject("label") {
