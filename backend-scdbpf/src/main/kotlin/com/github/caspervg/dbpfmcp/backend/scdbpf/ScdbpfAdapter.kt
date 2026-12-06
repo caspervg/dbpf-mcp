@@ -125,6 +125,10 @@ import com.github.caspervg.dbpfmcp.core.WriteIniResult
 import com.github.caspervg.dbpfmcp.core.RawWriteEntry
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesRequest
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesResult
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderRequest
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderResult
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderRequest
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderResult
 import com.github.caspervg.dbpfmcp.semantics.formatHex32
 import com.github.caspervg.dbpfmcp.semantics.SC4TypeIds
 import com.github.caspervg.dbpfmcp.semantics.canonicalPropertyType
@@ -190,6 +194,7 @@ import javax.imageio.ImageIO
 import java.awt.image.BufferedImage
 
 private const val DBPF_DIRECTORY_TYPE = 0xE86B1EEFL
+private const val MAX_LISTED_FILES = 20
 
 class ScdbpfAdapter : DbpfService {
     override val backendName: String = "scdbpf"
@@ -1531,6 +1536,7 @@ class ScdbpfAdapter : DbpfService {
         overwrite: Boolean,
         merge: Boolean,
         newEntries: List<BufferedEntry<out DbpfType>>,
+        fixedDate: UInt? = null,
     ): Pair<File, Int> {
         val outputFile = Path.of(outputPath).toAbsolutePath().normalize().toFile()
         if (!merge && outputFile.exists() && !overwrite) {
@@ -1559,8 +1565,8 @@ class ScdbpfAdapter : DbpfService {
             ScDbpfFileObject.`MODULE$`.write(
                 CollectionConverters.asScala(entriesToWrite),
                 outputFile,
-                ScalaOption.empty<UInt>(),
-                ScalaOption.empty<UInt>(),
+                ScalaOption.apply(fixedDate),
+                ScalaOption.apply(fixedDate),
                 handler,
             )
         } catch (exception: Exception) {
@@ -1761,6 +1767,286 @@ class ScdbpfAdapter : DbpfService {
             throw InputError("Entry ${formatTgi(entry.tgi)} payloadBase64 is not valid base64")
         }
         return BufferedEntry.apply(domainToScTgi(entry.tgi), RawType.apply(bytes), compressed)
+    }
+
+    override fun exportPackageToFolder(request: ExportPackageToFolderRequest): ExportPackageToFolderResult {
+        val dbpf = readPackage(request.path)
+        val outputDir = Path.of(request.outputDir).toAbsolutePath().normalize()
+        if (Files.exists(outputDir) && !Files.isDirectory(outputDir)) {
+            throw InputError("outputDir is a file, not a folder: $outputDir")
+        }
+        val filesBefore = if (Files.isDirectory(outputDir)) listFilesSorted(outputDir) else emptyList()
+        if (filesBefore.isNotEmpty() && !request.overwrite) {
+            throw InputError(
+                "Output folder is not empty: $outputDir. Set overwrite=true to write into it. " +
+                    "Files of entries that are not in the package stay, and build_package_from_folder includes them.",
+            )
+        }
+
+        val warnings = mutableListOf<String>()
+        // A package can hold a TGI more than once. The folder can hold each TGI only once.
+        val entriesByTgi = linkedMapOf<Tgi, StreamedEntry>()
+        CollectionConverters.asJava(dbpf.entries()).map { it as StreamedEntry }.forEach { entry ->
+            val tgi = tgiToDomain(entry.tgi())
+            if (tgi.type == DBPF_DIRECTORY_TYPE) {
+                return@forEach
+            }
+            if (entriesByTgi.put(tgi, entry) != null) {
+                warnings += "The package holds ${formatTgi(tgi)} more than once. The folder holds only the last copy."
+            }
+        }
+
+        var textExemplarCount = 0
+        var ltextCount = 0
+        var rawCount = 0
+        val folders = sortedMapOf<String, Int>()
+        val writtenTgiFiles = mutableSetOf<Path>()
+        val notAsText = mutableListOf<NotAsText>()
+        entriesByTgi.forEach { (tgi, entry) ->
+            val bytes = try {
+                uncompressedBytes(entry)
+            } catch (exception: Exception) {
+                throw DecodeError("Failed to read entry ${formatTgi(tgi)}: ${exception.message}", exception)
+            }
+            val exported = exemplarFolderFile(tgi, bytes, notAsText)?.also { textExemplarCount++ }
+                ?: ltextFolderFile(tgi, bytes, notAsText)?.also { ltextCount++ }
+                ?: FolderFile(
+                    label = PackageFolderLayout.folderName(tgi.type),
+                    extension = PackageFolderLayout.rawExtension(tgi.type, bytes),
+                    bytes = bytes,
+                ).also { rawCount++ }
+            val folderName = PackageFolderLayout.folderName(tgi.type)
+            val dataFile = outputDir.resolve(folderName)
+                .resolve(PackageFolderLayout.fileName(exported.label, tgi, exported.extension))
+            val tgiFile = dataFile.resolveSibling(dataFile.fileName.toString() + PackageFolderLayout.TGI_SUFFIX)
+            writeBytes(dataFile.toString(), exported.bytes)
+            writeBytes(tgiFile.toString(), PackageFolderLayout.tgiFileText(tgi).toByteArray(StandardCharsets.US_ASCII))
+            writtenTgiFiles.add(tgiFile)
+            folders.merge(folderName, 1, Int::plus)
+        }
+
+        notAsText.groupBy { it.kind }.forEach { (kind, items) ->
+            val reasons = items.map { it.problem }.distinct()
+            warnings += "${items.size} $kind entries are not converted. Their bytes are written unchanged " +
+                "(with a text extension if they are text), and the build copies them unchanged. Reasons: " +
+                reasons.take(5).joinToString("; ") + (if (reasons.size > 5) "; ..." else "") +
+                ". TGIs: " + items.take(MAX_LISTED_FILES).joinToString(", ") { formatTgi(it.tgi) } +
+                if (items.size > MAX_LISTED_FILES) ", ..." else ""
+        }
+
+        val staleTgiFiles = filesBefore.filter { isTgiFile(it) && it !in writtenTgiFiles }
+        if (staleTgiFiles.isNotEmpty()) {
+            warnings += "${staleTgiFiles.size} .TGI files were in the folder before and were not written now. " +
+                "Their entry is not in the package, or its file name changed (for example a new Exemplar Name). " +
+                "build_package_from_folder includes them, and stops if a TGI is in two files. Delete them with " +
+                "their data files: " +
+                staleTgiFiles.take(MAX_LISTED_FILES).joinToString(", ") { outputDir.relativize(it).toString() } +
+                if (staleTgiFiles.size > MAX_LISTED_FILES) ", ..." else ""
+        }
+
+        return ExportPackageToFolderResult(
+            outputDir = outputDir.toString(),
+            entryCount = entriesByTgi.size,
+            textExemplarCount = textExemplarCount,
+            ltextCount = ltextCount,
+            rawCount = rawCount,
+            folders = folders,
+            warnings = warnings,
+        )
+    }
+
+    override fun buildPackageFromFolder(request: BuildPackageFromFolderRequest): BuildPackageFromFolderResult {
+        val root = Path.of(request.folder).toAbsolutePath().normalize()
+        if (!Files.isDirectory(root)) {
+            throw InputError("Folder not found: $root")
+        }
+        val files = listFilesSorted(root)
+        val tgiFiles = files.filter(::isTgiFile)
+        if (tgiFiles.isEmpty()) {
+            throw InputError(
+                "No .TGI files in $root. Each entry needs a data file, and next to it a <data file>.TGI file " +
+                    "with three hex lines: type, group, instance.",
+            )
+        }
+
+        val warnings = mutableListOf<String>()
+        val sources = mutableMapOf<Tgi, Path>()
+        var exemplarCount = 0
+        var ltextCount = 0
+        var rawCount = 0
+        val newEntries = tgiFiles.mapNotNull { tgiFile ->
+            val tgiName = tgiFile.fileName.toString()
+            val dataFile = tgiFile.resolveSibling(tgiName.dropLast(PackageFolderLayout.TGI_SUFFIX.length))
+            if (!Files.isRegularFile(dataFile)) {
+                throw InputError("$tgiFile has no data file. Expected $dataFile")
+            }
+            val tgi = PackageFolderLayout.parseTgiFile(
+                Files.readString(tgiFile, StandardCharsets.ISO_8859_1),
+                tgiFile.toString(),
+            )
+            if (tgi.type == DBPF_DIRECTORY_TYPE) {
+                warnings += "Skipped $dataFile: the DBPF directory entry is made again when the package is written."
+                return@mapNotNull null
+            }
+            sources.put(tgi, dataFile)?.let { other ->
+                throw InputError("TGI ${formatTgi(tgi)} is in two files: $other and $dataFile")
+            }
+            val bytes = Files.readAllBytes(dataFile)
+            val content: DbpfType = when {
+                isTextExemplar(bytes) -> textExemplarToBinary(bytes, tgi, dataFile, warnings).also { exemplarCount++ }
+                tgi.type == SC4TypeIds.LTEXT && dataFile.fileName.toString().endsWith(".txt", ignoreCase = true) ->
+                    ltextFromFile(bytes, dataFile).also { ltextCount++ }
+                else -> RawType.apply(bytes).also { rawCount++ }
+            }
+            tgi to content
+        }
+
+        val dataFiles = sources.values.toSet()
+        val orphans = files.filter { !isTgiFile(it) && it !in dataFiles }
+        if (orphans.isNotEmpty()) {
+            warnings += "${orphans.size} files have no .TGI file and are not in the package: " +
+                orphans.take(MAX_LISTED_FILES).joinToString(", ") { root.relativize(it).toString() } +
+                if (orphans.size > MAX_LISTED_FILES) ", ..." else ""
+        }
+
+        // Sorted entries and a fixed date: the same sources give the same bytes.
+        val sortedEntries = newEntries
+            .sortedWith(compareBy({ it.first.type }, { it.first.group }, { it.first.instance }))
+            .map { (tgi, content) -> BufferedEntry.apply(domainToScTgi(tgi), content, request.compressed) }
+        val (outputFile, entryCount) = writeDbpfPackage(
+            outputPath = request.outputPath,
+            overwrite = request.overwrite,
+            merge = false,
+            newEntries = sortedEntries,
+            fixedDate = UInt(0),
+        )
+        return BuildPackageFromFolderResult(
+            outputPath = outputFile.absolutePath,
+            entryCount = entryCount,
+            bytesWritten = outputFile.length(),
+            exemplarCount = exemplarCount,
+            ltextCount = ltextCount,
+            rawCount = rawCount,
+            warnings = warnings,
+        )
+    }
+
+    private class FolderFile(val label: String, val extension: String, val bytes: ByteArray)
+
+    /** Exemplar or cohort as text, only if the text parses back to the same exemplar. Else null: the entry goes out raw. */
+    private class NotAsText(val kind: String, val tgi: Tgi, val problem: String)
+
+    private fun exemplarFolderFile(tgi: Tgi, bytes: ByteArray, notAsText: MutableList<NotAsText>): FolderFile? {
+        if (tgi.type != SC4TypeIds.EXEMPLAR && tgi.type != SC4TypeIds.COHORT) {
+            return null
+        }
+        val problem = try {
+            val exemplar = parseExemplarData(bytes, isCohort = tgi.type == SC4TypeIds.COHORT)
+            val text = TextExemplarRenderer.render(exemplar).toByteArray(StandardCharsets.US_ASCII)
+            val reparsed = parseExemplarData(text, exemplar.isCohort())
+            if (reparsed.parent() == exemplar.parent() && reparsed.properties() == exemplar.properties()) {
+                val name = CollectionConverters.asJava(exemplar.properties())[UInt(0x20)]
+                val label = ((name as? DbpfProperty.Single<*>)?.value() as? String)
+                    ?.takeIf(String::isNotBlank)
+                    ?: PackageFolderLayout.folderName(tgi.type)
+                return FolderFile(label, ".txt", text)
+            }
+            "its text does not parse back to the same values"
+        } catch (exception: Exception) {
+            exception.message ?: exception.javaClass.simpleName
+        }
+        notAsText += NotAsText(PackageFolderLayout.folderName(tgi.type), tgi, problem)
+        return null
+    }
+
+    /** LTEXT as UTF-8 text plus one line break, as CAM does. Only if the text encodes back to the same bytes. */
+    private fun ltextFolderFile(tgi: Tgi, bytes: ByteArray, notAsText: MutableList<NotAsText>): FolderFile? {
+        if (tgi.type != SC4TypeIds.LTEXT) {
+            return null
+        }
+        val problem = try {
+            val scTgi = domainToScTgi(tgi)
+            val text = decodeLTextEntry(BufferedEntry.apply(scTgi, RawType.apply(bytes), false)).content().text()
+            if (uncompressedBytes(BufferedEntry.apply(scTgi, LText.apply(text), false)).contentEquals(bytes)) {
+                return FolderFile("LTEXT", ".txt", (text + "\n").toByteArray(StandardCharsets.UTF_8))
+            }
+            "its text does not encode back to the same bytes"
+        } catch (exception: Exception) {
+            exception.message ?: exception.javaClass.simpleName
+        }
+        notAsText += NotAsText("LTEXT", tgi, problem)
+        return null
+    }
+
+    private fun textExemplarToBinary(bytes: ByteArray, tgi: Tgi, dataFile: Path, warnings: MutableList<String>): Exemplar {
+        val isCohort = bytes[0] == 'C'.code.toByte()
+        val parsed = try {
+            parseExemplarData(bytes, isCohort)
+        } catch (exception: Exception) {
+            throw InputError("$dataFile is not a valid text exemplar: ${exception.cause?.message ?: exception.message}")
+        }
+        val expectedType = if (isCohort) SC4TypeIds.COHORT else SC4TypeIds.EXEMPLAR
+        if (tgi.type != expectedType) {
+            val kind = if (isCohort) "cohort (CQZT)" else "exemplar (EQZT)"
+            warnings += "$dataFile is a $kind, but its TGI type is ${formatHex32(tgi.type)}. This is allowed but unusual."
+        }
+        val propertyCount = CollectionConverters.asJava(parsed.properties()).size
+        val declaredCount = Regex("PropCount\\s*=\\s*(\\S+)").find(String(bytes, StandardCharsets.ISO_8859_1))
+            ?.groupValues?.get(1)?.let { java.lang.Long.decode(it) }
+        if (declaredCount != null && declaredCount != propertyCount.toLong()) {
+            warnings += "$dataFile says PropCount=$declaredCount, but it has $propertyCount different properties. " +
+                "The package gets $propertyCount. Look for a duplicate property ID."
+        }
+        @Suppress("UNCHECKED_CAST")
+        val properties = parsed.properties() as IterableOnce<Tuple2<UInt, DbpfProperty.PropertyList<*>>>
+        return ScExemplarObject.`MODULE$`.apply(parsed.parent(), isCohort, properties)
+    }
+
+    private fun ltextFromFile(bytes: ByteArray, dataFile: Path): LText {
+        val text = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        } catch (exception: java.nio.charset.CharacterCodingException) {
+            throw InputError("$dataFile is an LTEXT file, but it is not valid UTF-8")
+        }
+        // The file ends with one line break that is not part of the text.
+        val trimmed = text.removeSuffix("\r\n").let { if (it.length == text.length) text.removeSuffix("\n") else it }
+        if (trimmed.length > Short.MAX_VALUE) {
+            throw InputError("$dataFile has ${trimmed.length} characters. An LTEXT entry holds at most ${Short.MAX_VALUE}.")
+        }
+        return LText.apply(trimmed)
+    }
+
+    /** The scdbpf converter takes exemplar or cohort from the TGI type, so parse with a TGI of the right type. */
+    @Suppress("UNCHECKED_CAST")
+    private fun parseExemplarData(bytes: ByteArray, isCohort: Boolean): Exemplar {
+        val type = if (isCohort) SC4TypeIds.COHORT else SC4TypeIds.EXEMPLAR
+        val entry = BufferedEntry.apply(ScTgi.apply(type.toInt(), 0, 0), RawType.apply(bytes), false) as BufferedEntry<DbpfType>
+        return (entry.convert(handler, Exemplar.converter()) as BufferedEntry<Exemplar>).content()
+    }
+
+    // Only version 1### can be parsed. Other versions (for example EQZT####, seen in a real plugin) are copied unchanged.
+    private fun isTextExemplar(bytes: ByteArray): Boolean =
+        bytes.size >= 8 && String(bytes, 0, 8, StandardCharsets.ISO_8859_1).let { it == "EQZT1###" || it == "CQZT1###" }
+
+    private fun isTgiFile(path: Path): Boolean =
+        path.fileName.toString().endsWith(PackageFolderLayout.TGI_SUFFIX, ignoreCase = true)
+
+    /** Files below root, without hidden files and folders such as .git and .gitattributes. */
+    private fun listFilesSorted(root: Path): List<Path> =
+        Files.walk(root).use { stream ->
+            stream.filter(Files::isRegularFile).toList()
+        }
+            .filter { file -> root.relativize(file).none { it.toString().startsWith(".") } }
+            .sortedBy { root.relativize(it).toString().replace('\\', '/') }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun uncompressedBytes(entry: io.github.memo33.scdbpf.DbpfEntry): ByteArray {
+        val buffered = entry.toBufferedEntry(handler) as BufferedEntry<DbpfType>
+        val plain = BufferedEntry.apply(buffered.tgi(), buffered.content(), false)
+        return Input.slurpBytes(plain.input(), handler) as ByteArray
     }
 
     private fun buildBufferedExemplarEntry(
@@ -2238,7 +2524,7 @@ class ScdbpfAdapter : DbpfService {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun decodeLTextEntry(entry: StreamedEntry): BufferedEntry<LText> {
+    private fun decodeLTextEntry(entry: DbpfEntry): BufferedEntry<LText> {
         val buffered = entry.toBufferedEntry(handler) as BufferedEntry<DbpfType>
         return buffered.convert(handler, LText.contentConverter()) as BufferedEntry<LText>
     }

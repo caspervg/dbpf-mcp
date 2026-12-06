@@ -8,6 +8,7 @@ import io.github.memo33.scdbpf.DbpfProperty
 import io.github.memo33.scdbpf.Exemplar
 import io.github.memo33.scdbpf.Tgi
 import scala.jdk.javaapi.CollectionConverters
+import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 
 internal object TextExemplarRenderer {
@@ -16,12 +17,13 @@ internal object TextExemplarRenderer {
     fun render(exemplar: Exemplar): String = buildString {
         append(if (exemplar.isCohort()) "CQZT1###" else "EQZT1###")
         append(CRLF)
+        // The text form is group, instance, type, as in the game and scdbpf 0.2.2+. Binary is type, group, instance.
         append("ParentCohort=Key:{")
-        append(formatSigned32(exemplar.parent().tid()))
+        append(formatHex32(exemplar.parent().gid()))
         append(',')
-        append(formatSigned32(exemplar.parent().gid()))
+        append(formatHex32(exemplar.parent().iid()))
         append(',')
-        append(formatSigned32(exemplar.parent().iid()))
+        append(formatHex32(exemplar.parent().tid()))
         append('}')
         append(CRLF)
         append("PropCount=")
@@ -38,7 +40,7 @@ internal object TextExemplarRenderer {
     private fun formatProperty(id: UInt, property: DbpfProperty.PropertyList<*>): String {
         val values = propertyValues(property)
         val propertyId = id.toLong() and 0xFFFF_FFFFL
-        val description = textLiteral(propertyName(propertyId) ?: formatUnsignedHex32(propertyId))
+        val description = textLiteral(propertyName(propertyId) ?: formatHex32(propertyId))
         val type = property.valueType().toString()
         val repetitions = if (property is DbpfProperty.Single<*> && type != "String") {
             0
@@ -49,9 +51,9 @@ internal object TextExemplarRenderer {
         return if (type == "String") {
             val value = values.firstOrNull() as? String ?: ""
             val byteLength = value.toByteArray(StandardCharsets.US_ASCII).size
-            "${formatSigned32(id)}:$description=String:$byteLength:${textLiteral(value)}"
+            "${formatHex32(propertyId)}:$description=String:$byteLength:${textLiteral(value)}"
         } else {
-            "${formatSigned32(id)}:$description=$type:$repetitions:{${values.joinToString(",") { formatValue(it) }}}"
+            "${formatHex32(propertyId)}:$description=$type:$repetitions:{${values.joinToString(",") { formatValue(it) }}}"
         }
     }
 
@@ -71,27 +73,29 @@ internal object TextExemplarRenderer {
     private fun formatValue(value: Any?): String = when (value) {
         null -> "0"
         is Boolean -> value.toString()
-        is Float -> value.toString()
-        is Double -> value.toString()
+        is Float -> formatDecimal(value.toString())
+        is Double -> formatDecimal(value.toString())
         is UByte -> value.toLong().toString()
         is UShort -> value.toLong().toString()
-        is UInt -> formatUnsignedHex32(value.toLong() and 0xFFFF_FFFFL)
-        is Int -> value.toString()
-        is Long -> value.toString()
+        is UInt -> formatHex32(value.toLong())
+        is Int -> formatHex32(value.toLong())
+        is Long -> "0x%016X".format(value)
         is Number -> value.toLong().toString()
         else -> value.toString()
     }
 
-    private fun formatSigned32(value: Any): String = when (value) {
-        is UInt -> value.toLong().toInt().toString()
-        is UShort -> value.toLong().toInt().toString()
-        is UByte -> value.toLong().toInt().toString()
-        is Number -> value.toInt().toString()
-        else -> value.toString().toInt().toString()
+    // The scdbpf text parser has no minus sign for integers. Negative values go out as two's complement hex.
+    private fun formatHex32(value: Long): String = "0x%08X".format(value and 0xFFFF_FFFFL)
+
+    private fun formatHex32(value: Any): String = when (value) {
+        is UInt -> formatHex32(value.toLong())
+        is Number -> formatHex32(value.toLong())
+        else -> formatHex32(value.toString().toLong())
     }
 
-    private fun formatUnsignedHex32(value: Long): String =
-        "0x" + value.toULong().toString(16).uppercase().padStart(8, '0')
+    // The scdbpf text parser does not read exponents such as 5.0E-4.
+    private fun formatDecimal(text: String): String =
+        if ('E' in text) BigDecimal(text).stripTrailingZeros().toPlainString() else text
 
     private const val CRLF = "\r\n"
 }

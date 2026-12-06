@@ -40,6 +40,21 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 
 Apart from `transform_s3d`, package creation tools accept `outputPath`, `overwrite` (replace an existing file entirely), and `merge` (keep existing entries not addressed by the request and replace/append by TGI). They also accept `compressed` (QFS-compress new entries, default true) and reject duplicate TGIs within one request.
 
+### Package folders (text sources in git)
+
+Keep a package as text files in git and build the `.dat` from them, as the [CAM ordinances repo](https://github.com/CAMTeam/Colossus-Addon-Mod-Ordinances) does. The layout is the Reader one: `<Folder>/<Name> (0xGGGGGGGG-0xIIIIIIII).<ext>`, and next to each file a `<file>.TGI` file with three hex lines (type, group, instance).
+
+- `export_package_to_folder`: write every entry of a package to a folder.
+  - Exemplars and cohorts become text exemplars (`EQZT1###` / `CQZT1###`, hex IDs) in `Exemplar/` and `Cohort/`, named after their Exemplar Name.
+  - LTEXT becomes UTF-8 text in `LTEXT/`, with one extra line break at the end (the CAM convention).
+  - Other text entries (Lua, SC4PATHS, RUL, KEYCFG, Network INI, ...) keep their bytes, with a `.lua` or `.txt` extension, so git can diff them.
+  - Binary entries (S3D, FSH, PNG, ...) stay raw.
+  - An exemplar or LTEXT goes out as text only if the text converts back to the same values or bytes. Otherwise its bytes are written unchanged and the result warns.
+  - The folder must be empty, unless `overwrite` is true. Then the result lists entries that are in the folder but not in the package.
+- `build_package_from_folder`: the reverse. Every `<file>.TGI` gives one entry. Text exemplars become binary exemplars, LTEXT `.txt` files become LTEXT entries, and all other files are copied unchanged. Entries are sorted by TGI and the header date is fixed, so the same folder gives the same bytes.
+
+Export then build gives the same entries: tested on `EP1.dat` (4098 entries, all byte-identical) and on a 5150-entry mod package (all byte-identical or with the same decoded exemplar values).
+
 Experimental tools:
 
 - `read_keycfg`: heuristic decoder for KEYCFG/TAB-like text resources. It may return noisy fragments and may not reconstruct shortcut records.
@@ -58,6 +73,7 @@ Experimental tools:
 | Textures & images | `read_fsh`, `read_image_entry`, `export_fsh_png`, `write_fsh` |
 | Network INI | `read_ini`, `write_ini` |
 | Raw & low-level | `read_raw_entry`, `write_raw_entries`, `decode_qfs` |
+| Package folders | `export_package_to_folder`, `build_package_from_folder` |
 | Experimental | `read_keycfg`, `read_tab_binary` |
 
 ## Project structure
