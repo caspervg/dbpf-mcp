@@ -43,6 +43,14 @@ import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
 import com.github.caspervg.dbpfmcp.core.WriteLuaEntryResult
 import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
 import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
+import com.github.caspervg.dbpfmcp.core.CheckRul2Request
+import com.github.caspervg.dbpfmcp.core.CheckRul2Result
+import com.github.caspervg.dbpfmcp.core.ReadRul0Request
+import com.github.caspervg.dbpfmcp.core.ReadRul0Result
+import com.github.caspervg.dbpfmcp.core.ReadRulLinesRequest
+import com.github.caspervg.dbpfmcp.core.ReadRulLinesResult
+import com.github.caspervg.dbpfmcp.core.SearchRulRequest
+import com.github.caspervg.dbpfmcp.core.SearchRulResult
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsRequest
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsResult
 import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
@@ -825,6 +833,56 @@ fun main(): Unit = runBlocking {
             }
         }
         addTool(
+            name = "read_rul0",
+            description = "Read NAM RUL0 puzzle pieces by ID, resolved the way the game loads them (CopyFrom, Rotate, " +
+                "Transpose, Translate). Each piece comes back as text in RUL0 notation: grid, CheckTypes, tiles and keys. " +
+                "Use search_rul to find piece IDs.",
+            inputSchema = rulInputSchema(ids = true),
+            title = "Read RUL0",
+            toolAnnotations = readOnlyToolAnnotations("Read RUL0"),
+        ) { request ->
+            handleTool(json) { encodeResult(ReadRul0Result.serializer(), adapter.readRul0(parseReadRul0Request(request))) }
+        }
+        addTool(
+            name = "read_rul1",
+            description = "Read NAM RUL1 intersection solutions as text lines with line numbers. Filter by tileId or section.",
+            inputSchema = rulInputSchema(lines = true, section = true),
+            title = "Read RUL1",
+            toolAnnotations = readOnlyToolAnnotations("Read RUL1"),
+        ) { request ->
+            handleTool(json) { encodeResult(ReadRulLinesResult.serializer(), adapter.readRul1(parseReadRulLinesRequest(request))) }
+        }
+        addTool(
+            name = "read_rul2",
+            description = "Read NAM RUL2 override lines as text, with line numbers and the NAM source file of each line. " +
+                "Filter by tileId; the full file has close to a million lines.",
+            inputSchema = rulInputSchema(lines = true),
+            title = "Read RUL2",
+            toolAnnotations = readOnlyToolAnnotations("Read RUL2"),
+        ) { request ->
+            handleTool(json) { encodeResult(ReadRulLinesResult.serializer(), adapter.readRul2(parseReadRulLinesRequest(request))) }
+        }
+        addTool(
+            name = "check_rul2",
+            description = "Find RUL2 tile pairs that more than one line defines, also when a line is written as the " +
+                "180-degree turn of another. Lists pairs with different results first; also counts malformed lines.",
+            inputSchema = rulInputSchema(check = true),
+            title = "Check RUL2",
+            toolAnnotations = readOnlyToolAnnotations("Check RUL2"),
+        ) { request ->
+            handleTool(json) { encodeResult(CheckRul2Result.serializer(), adapter.checkRul2(parseCheckRul2Request(request))) }
+        }
+        addTool(
+            name = "search_rul",
+            description = "Find a tile, piece or model ID in NAM RUL0, RUL1 and RUL2: in one package or RUL text file " +
+                "(path), or in every RUL entry of an indexed Plugins folder (rootPath). Returns matching lines as text.",
+            inputSchema = searchRulInputSchema(),
+            title = "Search RUL",
+            toolAnnotations = readOnlyToolAnnotations("Search RUL"),
+        ) { request ->
+            handleTool(json) { encodeResult(SearchRulResult.serializer(), adapter.searchRul(parseSearchRulRequest(request))) }
+        }
+        addTool(
             name = "read_ini",
             description = "Read a Network INI resource from a DBPF package by TGI as exact text",
             inputSchema = readIniInputSchema(),
@@ -1431,6 +1489,129 @@ private fun parseRawWriteEntry(obj: JsonObject): RawWriteEntry =
         tgi = parseTgi(obj.requiredString("tgi")),
         payloadBase64 = obj.requiredString("payloadBase64"),
     )
+
+private val rulJson = Json { encodeDefaults = false }
+
+private fun <T> encodeResult(serializer: kotlinx.serialization.KSerializer<T>, value: T): JsonObject =
+    rulJson.encodeToJsonElement(serializer, value).jsonObject
+
+private fun JsonObject.optionalTgiArg(): Tgi? = optionalString("tgi")?.let(::parseTgi)
+
+private fun JsonObject.optionalHexId(name: String): Long? = optionalString(name)?.let { parseHexId(it, name) }
+
+private fun parseReadRul0Request(request: CallToolRequest): ReadRul0Request {
+    val args = request.arguments
+    return ReadRul0Request(
+        path = args.requiredString("path"),
+        tgi = args.optionalTgiArg(),
+        ids = args.requiredArray("ids").map { parseHexId(it.jsonPrimitive.content, "ids") },
+    )
+}
+
+private fun parseReadRulLinesRequest(request: CallToolRequest): ReadRulLinesRequest {
+    val args = request.arguments
+    return ReadRulLinesRequest(
+        path = args.requiredString("path"),
+        tgi = args.optionalTgiArg(),
+        tileId = args.optionalHexId("tileId"),
+        section = args.optionalString("section"),
+        offset = args.optionalInt("offset") ?: 0,
+        limit = args.optionalInt("limit") ?: 50,
+    )
+}
+
+private fun parseCheckRul2Request(request: CallToolRequest): CheckRul2Request {
+    val args = request.arguments
+    return CheckRul2Request(
+        path = args.requiredString("path"),
+        tgi = args.optionalTgiArg(),
+        includeSameResult = args.optionalBoolean("includeSameResult") ?: false,
+        offset = args.optionalInt("offset") ?: 0,
+        limit = args.optionalInt("limit") ?: 20,
+    )
+}
+
+private fun parseSearchRulRequest(request: CallToolRequest): SearchRulRequest {
+    val args = request.arguments
+    return SearchRulRequest(
+        id = args.optionalHexId("id") ?: throw InputError("Missing required argument: id"),
+        path = args.optionalString("path"),
+        rootPath = args.optionalString("rootPath"),
+        limitPerSource = args.optionalInt("limitPerSource") ?: 20,
+    )
+}
+
+private fun rulInputSchema(ids: Boolean = false, lines: Boolean = false, section: Boolean = false, check: Boolean = false) =
+    Tool.Input(
+        properties = buildJsonObject {
+            putJsonObject("path") {
+                put("type", "string")
+                put("description", "A DBPF package (for example the NAM controller) or a loose RUL text file.")
+            }
+            putJsonObject("tgi") {
+                put("type", "string")
+                put("description", "Entry TGI in a package. Default: the standard entry, 0A5BCF4B-AA5BCF57-1000000X.")
+            }
+            if (ids) {
+                putJsonObject("ids") {
+                    put("type", "array")
+                    put("description", "1 to 20 piece IDs as hexadecimal, for example 0x00004A00.")
+                    putJsonObject("items") { put("type", "string") }
+                }
+            }
+            if (lines) {
+                putJsonObject("tileId") {
+                    put("type", "string")
+                    put("description", "Only lines that use this tile ID (hexadecimal).")
+                }
+            }
+            if (section) {
+                putJsonObject("section") {
+                    put("type", "string")
+                    put("description", "Only sections whose name contains this text, for example RoadRail.")
+                }
+            }
+            if (check) {
+                putJsonObject("includeSameResult") {
+                    put("type", "boolean")
+                    put("description", "Also list pairs whose lines give the same result. Default: false.")
+                }
+            }
+            if (lines || check) {
+                putJsonObject("offset") {
+                    put("type", "integer")
+                    put("description", "Skip this many matches. Default: 0.")
+                }
+                putJsonObject("limit") {
+                    put("type", "integer")
+                    put("description", if (check) "Groups to return, 1-200. Default: 20." else "Lines to return, 1-1000. Default: 50.")
+                }
+            }
+        },
+        required = listOf("path") + if (ids) listOf("ids") else emptyList(),
+    )
+
+private fun searchRulInputSchema() = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("id") {
+            put("type", "string")
+            put("description", "Tile, piece, model or query ID as hexadecimal, for example 0x5F500200.")
+        }
+        putJsonObject("path") {
+            put("type", "string")
+            put("description", "One DBPF package or RUL text file. Give this or rootPath.")
+        }
+        putJsonObject("rootPath") {
+            put("type", "string")
+            put("description", "An indexed Plugins folder (see index_plugins). Every RUL0, RUL1 and RUL2 entry in it is searched.")
+        }
+        putJsonObject("limitPerSource") {
+            put("type", "integer")
+            put("description", "Matches to return per entry, 1-200. Default: 20.")
+        }
+    },
+    required = listOf("id"),
+)
 
 private fun parseReadIniRequest(request: CallToolRequest): ReadIniRequest {
     val (path, tgi) = parseReadEntryRequest(request)

@@ -85,6 +85,14 @@ import com.github.caspervg.dbpfmcp.core.ExemplarWriteEntry
 import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
 import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
 import com.github.caspervg.dbpfmcp.core.PropertyChange
+import com.github.caspervg.dbpfmcp.core.CheckRul2Request
+import com.github.caspervg.dbpfmcp.core.CheckRul2Result
+import com.github.caspervg.dbpfmcp.core.ReadRul0Request
+import com.github.caspervg.dbpfmcp.core.ReadRul0Result
+import com.github.caspervg.dbpfmcp.core.ReadRulLinesRequest
+import com.github.caspervg.dbpfmcp.core.ReadRulLinesResult
+import com.github.caspervg.dbpfmcp.core.SearchRulRequest
+import com.github.caspervg.dbpfmcp.core.SearchRulResult
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsRequest
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsResult
 import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
@@ -173,6 +181,7 @@ class ScdbpfAdapter : DbpfService {
     private val handler: ExceptionHandler = io.github.memo33.scdbpf.`package`.strategy().throwExceptions()
     private val pluginIndexer = ScdbpfPluginIndexer()
     private val entryExplainer = ScdbpfEntryExplainer(pluginIndexer)
+    private val rulTools = RulTools(pluginIndexer, ::readTextEntry)
     private val json = Json { prettyPrint = true }
 
     private val resourceKeyPropertyIds = setOf(
@@ -954,6 +963,27 @@ class ScdbpfAdapter : DbpfService {
             bytesWritten = outputFile.length(),
             warnings = warnings,
         )
+    }
+
+    override fun readRul0(request: ReadRul0Request): ReadRul0Result = rulTools.readRul0(request)
+
+    override fun readRul1(request: ReadRulLinesRequest): ReadRulLinesResult = rulTools.readRul1(request)
+
+    override fun readRul2(request: ReadRulLinesRequest): ReadRulLinesResult = rulTools.readRul2(request)
+
+    override fun checkRul2(request: CheckRul2Request): CheckRul2Result = rulTools.checkRul2(request)
+
+    override fun searchRul(request: SearchRulRequest): SearchRulResult = rulTools.searchRul(request)
+
+    /** The bytes of a text entry, with QFS removed. */
+    private fun readTextEntry(path: String, tgi: Tgi): ByteArray {
+        val entry = findEntry(readPackage(path), tgi)
+        val rawEntry = try {
+            entry.toRawEntry(handler) as RawEntry
+        } catch (exception: Exception) {
+            throw DecodeError("Failed to read entry $tgi", exception)
+        }
+        return decodeTextEntryPayload(Input.slurpBytes(rawEntry.input(), handler) as ByteArray, tgi)
     }
 
     override fun patchExemplar(request: PatchExemplarRequest): PatchExemplarResult {

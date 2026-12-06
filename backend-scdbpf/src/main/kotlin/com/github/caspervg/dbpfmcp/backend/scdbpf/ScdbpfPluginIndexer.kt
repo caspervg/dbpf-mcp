@@ -191,6 +191,23 @@ internal class ScdbpfPluginIndexer {
         )
     }
 
+    /** Indexed entries that [matches] accepts, as (package path, TGI), plus a warning when the index is stale. */
+    fun indexedEntries(rootPath: String, matches: (Tgi) -> Boolean): Pair<List<Pair<String, Tgi>>, String?> {
+        val root = validateRoot(rootPath)
+        val cachePath = indexPath(root)
+        if (!cachePath.exists()) {
+            throw InputError("Index not found for ${root.absolutePathString()}; call index_plugins first.")
+        }
+        val status = indexStatus(IndexStatusRequest(root.absolutePathString()))
+        val warning = if (status.staleIndexedFileCount > 0 || status.missingIndexedFileCount > 0) {
+            "Index is stale for ${root.absolutePathString()}; call index_plugins for current results."
+        } else {
+            null
+        }
+        val entries = readIndex(cachePath).entries.filter { matches(it.tgi) }.map { it.packagePath to it.tgi }
+        return entries to warning
+    }
+
     fun findIndexedEntry(
         rootPath: String,
         tgi: Tgi,
