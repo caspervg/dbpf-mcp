@@ -269,7 +269,7 @@ class ScdbpfAdapterIntegrationTest {
             )
         )
         assertTrue(exemplarText.text.startsWith("EQZT1###"))
-        assertTrue(exemplarText.text.contains("16:{\"Exemplar Type\"}=Uint32:0:{0x0000000B}"))
+        assertTrue(exemplarText.text.contains("0x00000010:{\"Exemplar Type\"}=Uint32:0:{0x0000000B}"))
         val reparsedExemplar = parseTextExemplar(exemplarText.text, exemplarTgi)
         assertFalse(reparsedExemplar.isCohort())
         assertEquals(3, CollectionConverters.asJava(reparsedExemplar.properties()).size)
