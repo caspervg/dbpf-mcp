@@ -295,6 +295,49 @@ data class SearchIndexResult(
 )
 
 @Serializable
+data class ResolveTgiRequest(
+    val rootPath: String,
+    val tgi: Tgi,
+)
+
+@Serializable
+data class TgiCopy(
+    val packagePath: String,
+    val relativePath: String,
+    val loadPosition: Int,
+    val entryIndex: Int,
+    val size: Long,
+    val wins: Boolean,
+)
+
+@Serializable
+data class PatchedProperty(
+    val id: Long,
+    val name: String? = null,
+)
+
+@Serializable
+data class ExemplarPatchRef(
+    val tgi: Tgi,
+    val packagePath: String,
+    val relativePath: String,
+    val loadPosition: Int,
+    val name: String? = null,
+    val patchedProperties: List<PatchedProperty>,
+)
+
+@Serializable
+data class ResolveTgiResult(
+    val rootPath: String,
+    val tgi: Tgi,
+    val loadedFileCount: Int,
+    val copies: List<TgiCopy>,
+    val winner: TgiCopy? = null,
+    val patches: List<ExemplarPatchRef>,
+    val warnings: List<String>,
+)
+
+@Serializable
 data class ExplanationField(
     val name: String,
     val value: String,
@@ -1037,6 +1080,8 @@ interface DbpfService {
     fun indexStatus(request: IndexStatusRequest): IndexStatusResult
 
     fun searchIndex(request: SearchIndexRequest): SearchIndexResult
+
+    fun resolveTgi(request: ResolveTgiRequest): ResolveTgiResult
 
     fun explainEntry(request: ExplainEntryRequest): ExplainEntryResult
 

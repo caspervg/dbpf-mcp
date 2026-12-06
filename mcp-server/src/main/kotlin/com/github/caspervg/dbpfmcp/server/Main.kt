@@ -33,6 +33,9 @@ import com.github.caspervg.dbpfmcp.core.ReadKeyCfgRequest
 import com.github.caspervg.dbpfmcp.core.ReadLTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadLuaRequest
 import com.github.caspervg.dbpfmcp.core.ReadRawEntryRequest
+import com.github.caspervg.dbpfmcp.core.ResolveTgiRequest
+import com.github.caspervg.dbpfmcp.core.ResolveTgiResult
+import com.github.caspervg.dbpfmcp.core.TgiCopy
 import com.github.caspervg.dbpfmcp.core.ReadS3dRequest
 import com.github.caspervg.dbpfmcp.core.S3dBounds
 import com.github.caspervg.dbpfmcp.core.S3dPivot
@@ -333,6 +336,17 @@ fun main(): Unit = runBlocking {
                         }
                     }
                 }
+            }
+        }
+        addTool(
+            name = "resolve_tgi",
+            description = "Show every copy of a TGI in a Plugins folder in SC4 load order, which copy wins, and which exemplar patch cohorts target it. Scans the folder; no index needed. Covers only this folder, not the install Plugins folder or the base .dat files.",
+            inputSchema = resolveTgiInputSchema(),
+            title = "Resolve TGI",
+            toolAnnotations = readOnlyToolAnnotations("Resolve TGI"),
+        ) { request ->
+            handleTool(json) {
+                resolveTgiResultJson(adapter.resolveTgi(parseResolveTgiRequest(request)))
             }
         }
         addTool(
@@ -1765,11 +1779,21 @@ private fun parseWriteIniRequest(request: CallToolRequest): WriteIniRequest {
 
 private fun parseReadEntryRequest(request: CallToolRequest): Pair<String, Tgi> {
     val args = request.arguments
+    val tgi = parseTgiArguments(args)
+    return args.requiredString("path") to tgi
+}
+
+private fun parseResolveTgiRequest(request: CallToolRequest): ResolveTgiRequest {
+    val args = request.arguments
+    return ResolveTgiRequest(rootPath = args.requiredString("rootPath"), tgi = parseTgiArguments(args))
+}
+
+private fun parseTgiArguments(args: JsonObject): Tgi {
     val tgiText = args.optionalString("tgi")
     val type = args.optionalString("type")
     val group = args.optionalString("group")
     val instance = args.optionalString("instance")
-    val tgi = if (tgiText != null) {
+    return if (tgiText != null) {
         parseTgi(tgiText)
     } else {
         val missing = listOf(
@@ -1786,7 +1810,6 @@ private fun parseReadEntryRequest(request: CallToolRequest): Pair<String, Tgi> {
             instance = parseHexId(instance!!, "instance"),
         )
     }
-    return args.requiredString("path") to tgi
 }
 
 private fun JsonObject.requiredString(name: String): String =
@@ -1821,6 +1844,52 @@ private fun tgiJson(tgi: Tgi): JsonObject = buildJsonObject {
     put("type", formatHex32(tgi.type))
     put("group", formatHex32(tgi.group))
     put("instance", formatHex32(tgi.instance))
+}
+
+private fun tgiCopyJson(copy: TgiCopy): JsonObject = buildJsonObject {
+    put("packagePath", copy.packagePath)
+    put("relativePath", copy.relativePath)
+    put("loadPosition", copy.loadPosition)
+    put("entryIndex", copy.entryIndex)
+    put("size", copy.size)
+    put("wins", copy.wins)
+}
+
+private fun resolveTgiResultJson(result: ResolveTgiResult): JsonObject = buildJsonObject {
+    put("rootPath", result.rootPath)
+    put("tgi", tgiJson(result.tgi))
+    put("loadedFileCount", result.loadedFileCount)
+    put("copyCount", result.copies.size)
+    putJsonArray("copies") {
+        result.copies.forEach { add(tgiCopyJson(it)) }
+    }
+    put("winner", result.winner?.let(::tgiCopyJson) ?: JsonNull)
+    putJsonArray("patches") {
+        result.patches.forEach { patch ->
+            add(
+                buildJsonObject {
+                    put("tgi", tgiJson(patch.tgi))
+                    put("packagePath", patch.packagePath)
+                    put("relativePath", patch.relativePath)
+                    put("loadPosition", patch.loadPosition)
+                    put("name", patch.name?.let(::JsonPrimitive) ?: JsonNull)
+                    putJsonArray("patchedProperties") {
+                        patch.patchedProperties.forEach { property ->
+                            add(
+                                buildJsonObject {
+                                    put("id", formatHex32(property.id))
+                                    put("name", property.name?.let(::JsonPrimitive) ?: JsonNull)
+                                }
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+    putJsonArray("warnings") {
+        result.warnings.forEach { add(JsonPrimitive(it)) }
+    }
 }
 
 private fun parentChainItemJson(item: ParentChainItem): JsonObject = buildJsonObject {
@@ -2139,6 +2208,32 @@ private fun searchIndexInputSchema(): Tool.Input = Tool.Input(
         putJsonObject("offset") {
             put("type", "integer")
             put("description", "Number of matches to skip. Default: 0.")
+        }
+    },
+    required = listOf("rootPath"),
+)
+
+private fun resolveTgiInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("rootPath") {
+            put("type", "string")
+            put("description", "Filesystem path to a Plugins folder. The tool scans it in SC4 load order: all non-.dat files first, then all .dat files; in each folder its own files before its subfolders.")
+        }
+        putJsonObject("tgi") {
+            put("type", "string")
+            put("description", "Full TGI as hexadecimal type-group-instance, for example 6534284A-00000000-12345678. Provide this or all of type, group, and instance.")
+        }
+        putJsonObject("type") {
+            put("type", "string")
+            put("description", "TGI type as hexadecimal. Required with group and instance when tgi is omitted.")
+        }
+        putJsonObject("group") {
+            put("type", "string")
+            put("description", "TGI group as hexadecimal. Required with type and instance when tgi is omitted.")
+        }
+        putJsonObject("instance") {
+            put("type", "string")
+            put("description", "TGI instance as hexadecimal. Required with type and group when tgi is omitted.")
         }
     },
     required = listOf("rootPath"),

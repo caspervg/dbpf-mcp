@@ -11,6 +11,7 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 - List and summarize DBPF package entries with stable TGI metadata.
 - Inspect one package for notable entries, SC4 object hints, and recommended next tools.
 - Build a persistent metadata index for a Plugins folder, then search it without rescanning.
+- Show which copy of a TGI wins in a Plugins folder (`resolve_tgi`): every copy in SC4 load order, the winner, and the exemplar patch cohorts (`0x0062E78A` targets, for `SC4ResourceLoadingHooks.dll`) that change it. See [Load order](#load-order).
 - Decode exemplars and cohorts as semantic JSON with property names, type hints, decoded values, resource keys, and optional parent cohort resolution.
 - Render exemplars and cohorts as canonical SC4 text-exemplar syntax, either in-memory or exported to disk.
 - Decode SC4PATHS entries as JSON or canonical path text, either in-memory or exported to disk.
@@ -44,7 +45,7 @@ Experimental tools:
 
 | Area | Tools |
 |---|---|
-| Packages & index | `list_entries`, `summarize_package`, `inspect_package`, `explain_entry`, `index_plugins`, `index_status`, `search_index` |
+| Packages & index | `list_entries`, `summarize_package`, `inspect_package`, `explain_entry`, `index_plugins`, `index_status`, `search_index`, `resolve_tgi` |
 | Exemplars & cohorts | `read_exemplar`, `read_cohort`, `read_exemplar_text`, `read_cohort_text`, `export_exemplar_text`, `export_cohort_text`, `write_exemplars` |
 | Properties | `describe_property`, `decode_property_value` |
 | Text & Lua | `read_ltext`, `write_ltext`, `read_lua`, `export_lua_text`, `write_lua_entry` |
@@ -159,6 +160,20 @@ or as separate `type`, `group`, and `instance` hex values.
 
 `search_index` never recursively scans the folder. If `index_status` reports stale or missing files, run `index_plugins` again.
 
+## Load order
+
+`resolve_tgi` scans the Plugins folder on each call and does not use the index. It reads only the header and index of each DBPF file. It follows the order of the game, from the SC4 Encyclopaedia page [Plugin Loading Order](http://wiki.sc4evermore.com/plugin-loading-order) and the loader code of [sc4-dbpf-loading](https://github.com/0xC0000054/sc4-dbpf-loading):
+
+1. All non-.dat files of the whole tree load first, then all .dat files. A .dat file in the root wins over a .SC4Lot in a subfolder.
+2. In each pass, a folder's own files load before its subfolders.
+3. Names sort by their upper-case form, extension included. `_` sorts after letters; `!`, `-` and space sort before them.
+4. If `SC4DBPFLoading.dll` is in the root, the first pass takes only `.SC4*` files and files without an extension. Without it, any file with a DBPF header loads.
+5. If one file has the same TGI twice, the first copy counts (scdbpf rule, not checked in game).
+
+Exemplar patches follow `SC4ResourceLoadingHooks.dll`: only the winning copy of each patch cohort (group `0xB03697D1`) counts. When several patches set the same property, the game applies them in its resource list order, which the tool cannot predict. The result then has a warning.
+
+`resolve_tgi` covers one folder. It does not look at the Plugins folder in the install folder or at the base .dat files (`SimCity_1.dat` and others), which load before it and always lose.
+
 ## Environment variables
 
 - `DBPF_MCP_INDEX_DIR`: overrides the directory used for persistent `index_plugins` JSONL cache files. By default, dbpf-mcp uses Java's `user.home` and appends `.cache/dbpf-mcp/indexes`. On Windows this is typically `C:\Users\<you>\.cache\dbpf-mcp\indexes`; on macOS/Linux this is typically `~/.cache/dbpf-mcp/indexes`.
@@ -169,7 +184,7 @@ or as separate `type`, `group`, and `instance` hex values.
 ## Limitations
 
 - This is still in development. Tool output schemas may still evolve.
-- Folder-wide scanning happens only through `index_plugins`; other tools expect one DBPF package path.
+- Folder-wide scanning happens only through `index_plugins` and `resolve_tgi`; other tools expect one DBPF package path.
 - Cross-package parent cohort resolution requires a current Plugins index and is limited to entries present in that index.
 - S3D support reports model metadata, mesh group summaries, materials, and animation metadata; it does not export full geometry, and there is no `write_s3d`.
 - `transform_s3d` transforms one S3D entry at a time: other zoom/rotation variants, textures and exemplars are not copied or updated, and registration points are not transformed.

@@ -62,6 +62,8 @@ import com.github.caspervg.dbpfmcp.core.SC4PathRecord
 import com.github.caspervg.dbpfmcp.core.SC4PathsModel
 import com.github.caspervg.dbpfmcp.core.SC4StopPathRecord
 import com.github.caspervg.dbpfmcp.core.Sc4ObjectHint
+import com.github.caspervg.dbpfmcp.core.ResolveTgiRequest
+import com.github.caspervg.dbpfmcp.core.ResolveTgiResult
 import com.github.caspervg.dbpfmcp.core.SearchIndexRequest
 import com.github.caspervg.dbpfmcp.core.SearchIndexResult
 import com.github.caspervg.dbpfmcp.core.S3dAnimGroupSummary
@@ -182,6 +184,7 @@ class ScdbpfAdapter : DbpfService {
 
     private val handler: ExceptionHandler = io.github.memo33.scdbpf.`package`.strategy().throwExceptions()
     private val pluginIndexer = ScdbpfPluginIndexer()
+    private val tgiResolver = TgiResolver()
     private val entryExplainer = ScdbpfEntryExplainer(pluginIndexer)
     private val rulTools = RulTools(pluginIndexer, ::readTextEntry)
     private val json = Json { prettyPrint = true }
@@ -340,6 +343,9 @@ class ScdbpfAdapter : DbpfService {
 
     override fun searchIndex(request: SearchIndexRequest): SearchIndexResult =
         pluginIndexer.searchIndex(request)
+
+    override fun resolveTgi(request: ResolveTgiRequest): ResolveTgiResult =
+        tgiResolver.resolve(request)
 
     override fun explainEntry(request: ExplainEntryRequest): ExplainEntryResult =
         entryExplainer.explainEntry(request)
