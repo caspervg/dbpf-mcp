@@ -1634,7 +1634,7 @@ class ScdbpfAdapter : DbpfService {
         }
         val images = decoded.map(::toScalaRgbaImage)
         val labelOption: ScalaOption<String> = elementInput.label?.let { ScalaOption.apply(it) } ?: ScalaOption.empty()
-        return Fsh.FshElement(CollectionConverters.asScala(images), fmt, labelOption)
+        return Fsh.FshElement(CollectionConverters.asScala(images), fmt, labelOption, ScalaOption.empty(), ScalaOption.empty())
     }
 
     private fun toScalaRgbaImage(bufferedImage: BufferedImage): Image<RGBA> {
@@ -1657,15 +1657,15 @@ class ScdbpfAdapter : DbpfService {
     private fun buildFshFmtVal(name: String, tgi: Tgi): ScFshFmtVal = when (name) {
         "Dxt1" -> ScFshFormatObject.`MODULE$`.Dxt1()
         "Dxt3" -> ScFshFormatObject.`MODULE$`.Dxt3()
+        "Dxt5" -> ScFshFormatObject.`MODULE$`.Dxt5()
         "A8R8G8B8" -> ScFshFormatObject.`MODULE$`.A8R8G8B8()
         "A0R8G8B8" -> ScFshFormatObject.`MODULE$`.A0R8G8B8()
         "A1R5G5B5" -> ScFshFormatObject.`MODULE$`.A1R5G5B5()
         "A0R5G6B5" -> ScFshFormatObject.`MODULE$`.A0R5G6B5()
         "A4R4G4B4" -> ScFshFormatObject.`MODULE$`.A4R4G4B4()
         else -> throw InputError(
-            "Unsupported FSH format '$name' on entry ${formatTgi(tgi)}. Supported: Dxt1, Dxt3, A8R8G8B8, " +
-                "A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4. (Dxt5 encoding is not supported by the bundled scdbpf " +
-                "version; decode of Dxt5 entries is unaffected.)",
+            "Unsupported FSH format '$name' on entry ${formatTgi(tgi)}. Supported: Dxt1, Dxt3, Dxt5, A8R8G8B8, " +
+                "A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4.",
         )
     }
 

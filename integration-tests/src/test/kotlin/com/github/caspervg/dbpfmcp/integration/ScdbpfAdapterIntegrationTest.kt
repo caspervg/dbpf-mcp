@@ -957,6 +957,45 @@ class ScdbpfAdapterIntegrationTest {
     }
 
     @Test
+    fun `writes a Dxt5 FSH with smooth alpha and reads the same alpha back`() {
+        val outputPath = tempDir.resolve("fsh-dxt5.dat")
+        val adapter = ScdbpfAdapter()
+        val tgi = Tgi(0x7AB50E44L, 0x1ABE787DL, 0x00000043L)
+        val ramp = java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until 16) for (x in 0 until 16) ramp.setRGB(x, y, ((x * 16 + 8) shl 24) or 0x336699)
+        val bytes = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(ramp, "png", bytes)
+
+        adapter.writeFsh(
+            com.github.caspervg.dbpfmcp.core.WriteFshRequest(
+                outputPath = outputPath.toString(),
+                entries = listOf(
+                    com.github.caspervg.dbpfmcp.core.FshWriteEntry(
+                        tgi = tgi,
+                        elements = listOf(
+                            com.github.caspervg.dbpfmcp.core.FshElementInput(
+                                format = "Dxt5",
+                                imagesPngBase64 = listOf(Base64.getEncoder().encodeToString(bytes.toByteArray())),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val image = adapter.readImageEntry(
+            ReadImageEntryRequest(path = outputPath.toString(), tgi = tgi, elementIndex = 0, imageIndex = 0),
+        )
+        assertTrue(image.format.contains("DXT5", ignoreCase = true), image.format)
+        val back = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Base64.getDecoder().decode(image.payloadBase64)))
+        for (y in 0 until 16) for (x in 0 until 16) {
+            val alpha = back.getRGB(x, y) ushr 24
+            // Dxt5 keeps 8 alpha levels per 4x4 block. Dxt3 rounds to steps of 17 and would be off by 7 or more here.
+            assertTrue(kotlin.math.abs(alpha - (x * 16 + 8)) <= 4, "alpha at ($x,$y) is $alpha, expected ${x * 16 + 8}")
+        }
+    }
+
+    @Test
     fun `writes and merges raw entries`() {
         val outputPath = tempDir.resolve("raw.dat")
         val adapter = ScdbpfAdapter()
