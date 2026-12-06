@@ -1,5 +1,6 @@
 package com.github.caspervg.dbpfmcp.backend.scdbpf
 
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
@@ -37,6 +38,18 @@ internal object PluginLoadOrder {
         Files.list(root).use { stream ->
             stream.anyMatch { it.isRegularFile() && it.name.equals(fileName, ignoreCase = true) }
         }
+
+    private val DBPF_SIGNATURE = "DBPF".toByteArray(Charsets.US_ASCII)
+
+    /** The game skips files that are not DBPF, for example DLLs and readmes. */
+    fun hasDbpfSignature(file: Path): Boolean = try {
+        RandomAccessFile(file.toFile(), "r").use { raf ->
+            val bytes = ByteArray(4)
+            raf.length() >= 4 && raf.read(bytes) == 4 && bytes.contentEquals(DBPF_SIGNATURE)
+        }
+    } catch (exception: Exception) {
+        false
+    }
 
     fun isDat(fileName: String): Boolean = fileName.endsWith(".dat", ignoreCase = true)
 

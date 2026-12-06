@@ -1,5 +1,17 @@
 package com.github.caspervg.dbpfmcp.backend.scdbpf
 
+import com.github.caspervg.dbpfmcp.core.BuildS3dRequest
+import com.github.caspervg.dbpfmcp.core.EditS3dRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dResult
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjRequest
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjResult
+import com.github.caspervg.dbpfmcp.core.WriteS3dResult
+import com.github.caspervg.dbpfmcp.core.S3dWrittenEntry
+import com.github.caspervg.dbpfmcp.core.S3dVariants
+import com.github.caspervg.dbpfmcp.core.S3dOutputOptions
+import com.github.caspervg.dbpfmcp.core.S3dPropExemplarSpec
+import kotlin.math.ceil
 import com.github.caspervg.dbpfmcp.core.CohortModel
 import com.github.caspervg.dbpfmcp.core.DecodeQfsRequest
 import com.github.caspervg.dbpfmcp.core.DecodePropertyValueRequest
@@ -663,6 +675,351 @@ class ScdbpfAdapter : DbpfService {
                 if ((source.anim().numFrames().toInt() and 0xFFFF) > 1) add("All vertex groups were transformed; animation timing and displacement are unchanged.")
             },
         )
+    }
+
+    override fun buildS3d(request: BuildS3dRequest): WriteS3dResult {
+        val output = request.output
+        requireS3dTgi(output.tgi)
+        val warnings = mutableListOf<String>()
+        val base = request.baseDirectory?.let { Path.of(it) } ?: Path.of("").toAbsolutePath()
+        val builder = S3dBuilder(request.model, base, request.atlasTexture, warnings)
+        val models = s3dSlots(output.variants).map { (zoom, rotation) ->
+            S3dSlot(slotTgi(output.tgi, zoom, rotation), zoom, rotation, builder.model(zoom, rotation))
+        }
+        val textureGroup = request.textureGroup ?: output.tgi.group
+        val extra = mutableListOf<BufferedEntry<out DbpfType>>()
+        val written = mutableListOf<S3dWrittenEntry>()
+        builder.textures().forEach { texture ->
+            val tgi = Tgi(SC4TypeIds.FSH, textureGroup, texture.instance)
+            val element = FshElementInput(texture.format, null, listOf(Base64.getEncoder().encodeToString(texture.png)))
+            extra += buildBufferedFshEntry(FshWriteEntry(tgi, "G264", listOf(element)), output.compressed, warnings)
+            written += S3dWrittenEntry(tgi, KnownEntryKind.FSH)
+        }
+        request.exemplar?.let { spec ->
+            val entry = propExemplar(spec, output, models.first { it.rotation == 0 && (it.zoom ?: 5) == (models.maxOf { m -> m.zoom ?: 5 }) }.model)
+            extra += buildBufferedExemplarEntry(entry, output.compressed, validate = false, warnings = warnings)
+            written += S3dWrittenEntry(entry.tgi, KnownEntryKind.EXEMPLAR)
+        }
+        return writeS3dPackage(output, models, extra, written, warnings)
+    }
+
+    override fun editS3d(request: EditS3dRequest): WriteS3dResult {
+        val output = request.output
+        requireS3dTgi(request.tgi)
+        requireS3dTgi(output.tgi)
+        val warnings = mutableListOf<String>()
+        val sourcePackage = readPackage(request.path)
+        fun load(path: String?, tgi: Tgi): MModel {
+            val dbpf = if (path == null) sourcePackage else readPackage(path)
+            return S3dMeshModel.fromS3d(decodeS3d(dbpf, tgi))
+        }
+        val sourceSlots = s3dSlots(request.sourceVariants)
+        val outputSlots = s3dSlots(output.variants)
+        when {
+            request.sourceVariants == S3dVariants.RKT1 && output.variants != S3dVariants.RKT1 ->
+                throw InputError("sourceVariants rkt1 needs variants rkt1")
+            request.sourceVariants == S3dVariants.ZOOMS && output.variants == S3dVariants.SINGLE ->
+                throw InputError("variants single needs sourceVariants single")
+        }
+        // The slot being edited, for merge ops that take the same slot of another family.
+        var slot: Pair<Int?, Int> = null to 0
+        val editor = S3dEditor({ path, tgiText, variants ->
+            val tgi = parseTgiText(tgiText)
+            val (zoom, rotation) = slot
+            when (variants) {
+                "single" -> load(path, tgi)
+                "zooms" -> load(path, slotTgi(tgi, zoom ?: throw InputError("merge variants zooms needs sourceVariants zooms or rkt1"), 0))
+                "rkt1" -> {
+                    if (request.sourceVariants != S3dVariants.RKT1) throw InputError("merge variants rkt1 needs sourceVariants rkt1")
+                    turnModel(load(path, slotTgi(tgi, zoom, rotation)), -rotation)
+                }
+                else -> throw InputError("merge variants must be single, zooms or rkt1")
+            }
+        }, warnings)
+        // Each source entry is edited in the frame of rotation 0, then turned back, so the ops mean the same in every view.
+        val edited = sourceSlots.associateWith { (zoom, rotation) ->
+            slot = zoom to rotation
+            val source = load(null, if (zoom == null) request.tgi else slotTgi(request.tgi, zoom, rotation))
+            try {
+                turnModel(editor.apply(turnModel(source, -rotation), request.ops), rotation)
+            } catch (error: InputError) {
+                throw InputError(if (zoom == null) error.message!! else "zoom $zoom, rotation $rotation: ${error.message}")
+            }
+        }
+        editor.finish()
+        val models = outputSlots.map { (zoom, rotation) ->
+            val tgi = if (zoom == null) output.tgi else slotTgi(output.tgi, zoom, rotation)
+            val model = edited[zoom to rotation]
+                ?: turnModel((edited[zoom to 0] ?: edited.values.single()), rotation)
+            S3dSlot(tgi, zoom, rotation, model)
+        }
+        if (output.variants == S3dVariants.RKT1 && request.sourceVariants != S3dVariants.RKT1) {
+            warnings += "Rotations 1-3 are rotation 0 turned. That is right for True3D models only; " +
+                "for a BAT family, which has textures drawn for each view, use sourceVariants rkt1."
+        }
+        return writeS3dPackage(output, models, emptyList(), mutableListOf(), warnings)
+    }
+
+    override fun renderS3dPng(request: RenderS3dRequest): RenderS3dResult {
+        if (request.models.isEmpty()) throw InputError("Give at least one model")
+        if (request.zoom !in 1..5) throw InputError("zoom must be between 1 and 5")
+        if (request.rotation !in 0..3) throw InputError("rotation must be between 0 and 3")
+        if (request.mode !in setOf("textured", "shaded", "wireframe")) throw InputError("mode must be textured, shaded or wireframe")
+        if (request.supersample !in 1..4) throw InputError("supersample must be between 1 and 4")
+        if (request.frame < 0) throw InputError("frame must be >= 0")
+        request.size?.let { if (it !in 16..4096) throw InputError("size must be between 16 and 4096") }
+        request.pitch?.let { if (it !in -90.0..90.0) throw InputError("pitch must be between -90 and 90") }
+        val tiles: List<List<Pair<Int, Int>>> = when (request.sheet) {
+            "none" -> listOf(listOf(request.zoom to request.rotation))
+            "rotations" -> listOf((0..3).map { request.zoom to it })
+            "zooms" -> listOf((1..5).map { it to request.rotation })
+            "all" -> (1..5).map { zoom -> (0..3).map { zoom to it } }
+            else -> throw InputError("sheet must be none, rotations, zooms or all")
+        }
+        val warnings = mutableListOf<String>()
+        val library = S3dTextureLibrary(handler, request.texturePaths, warnings)
+        val options = RenderOptions(
+            request.mode, request.edges, request.background?.let { S3dBuilder.parseColor(it, "background") }, request.supersample,
+            night = request.night,
+        )
+        val packages = HashMap<String, io.github.memo33.scdbpf.DbpfFile>()
+        val models = HashMap<Pair<String, Tgi>, MModel>()
+        val found = sortedSetOf<String>()
+        val missing = sortedSetOf<String>()
+        var clamped = false
+
+        fun scene(zoom: Int, rotation: Int): List<RenderMesh> = request.models.flatMap { m ->
+            val tgi = if (m.variants == S3dVariants.RKT1) slotTgi(m.tgi, zoom, Math.floorMod(m.rotation + rotation, 4)) else m.tgi
+            requireS3dTgi(tgi)
+            val pkg = packages.getOrPut(m.path) { readPackage(m.path) }
+            // Not every Maxis family has all 20 slots. The game draws nothing for a missing one.
+            if (m.variants == S3dVariants.RKT1 && (m.path to tgi) !in models && findEntryOrNull(pkg, tgi) == null) {
+                warnings += "Zoom $zoom, rotation $rotation: ${formatTgi(tgi)} is not in ${m.path}; nothing drawn for it"
+                return@flatMap emptyList()
+            }
+            val model = models.getOrPut(m.path to tgi) { S3dMeshModel.fromS3d(decodeS3d(pkg, tgi)) }
+            if (m.offset.size != 3) throw InputError("models[].offset must be [x, y, z]")
+            val view = Affine.quarterTurns(rotation)
+            val offset = view.point(m.offset[0], m.offset[1], m.offset[2])
+            val turn = if (m.variants == S3dVariants.RKT1) Affine.IDENTITY else Affine.quarterTurns(m.rotation + rotation)
+            val place = turn.then(Affine.translation(offset[0], offset[1], offset[2]))
+            val frameIndex = request.frame.coerceAtMost(model.frameCount - 1).also { if (it != request.frame) clamped = true }
+            model.meshes.mapNotNull { mesh ->
+                val frame = mesh.frames[frameIndex].takeIf { it.indices.isNotEmpty() } ?: return@mapNotNull null
+                val texture = S3dMeshModel.texture(frame.material)?.let { id ->
+                    library.find(Path.of(m.path), tgi.group, id).also {
+                        if (it == null) missing += formatHex32(id) else found += formatTgi(it.tgi)
+                    }
+                }
+                val night = if (!request.night || texture == null) null else library.findNight(Path.of(m.path), texture)
+                    ?.also { found += formatTgi(it.tgi) }?.image
+                RenderMesh(S3dGeometry.transform(frame, place), texture?.image, night)
+            }
+        }
+
+        val stats = RenderStats()
+        val images = tiles.map { row ->
+            row.map { (zoom, rotation) ->
+                val meshes = scene(zoom, rotation)
+                val camera = if (request.yaw == null && request.pitch == null) Camera.game(zoom)
+                else Camera.of(request.yaw ?: 0.0, request.pitch ?: Camera.GAME_PITCH[zoom - 1], Camera.GAME_PIXELS_PER_METRE[zoom - 1])
+                Triple(meshes, camera, S3dRenderer.bounds(meshes, camera, options))
+            }
+        }
+        // With a fixed size, every tile of one zoom gets the same scale, so rotations compare 1:1.
+        val fitScale = HashMap<Int, Double>()
+        request.size?.let { size ->
+            tiles.flatten().zip(images.flatten()).forEach { (key, tile) ->
+                val b = tile.third ?: return@forEach
+                val extent = maxOf(b[2] - b[0], b[3] - b[1], 1e-6)
+                val scale = (size - 2.0 * S3dRenderer.MARGIN) / extent
+                fitScale[key.first] = minOf(fitScale[key.first] ?: scale, scale)
+            }
+        }
+        var pixelsPerMetre = 0.0
+        val rendered = tiles.zip(images).map { (keys, row) ->
+            keys.zip(row).map { (key, tile) ->
+                val (meshes, camera, b) = tile
+                val scale = fitScale[key.first] ?: camera.scale
+                if (pixelsPerMetre == 0.0) pixelsPerMetre = scale
+                val scaled = Camera(camera.right, camera.down, camera.toward, scale)
+                if (b == null) {
+                    warnings += "Zoom ${key.first}, rotation ${key.second}: nothing to draw"
+                    return@map BufferedImage(request.size ?: 16, request.size ?: 16, BufferedImage.TYPE_INT_ARGB)
+                }
+                val (w, h) = if (request.size != null) request.size!! to request.size!! else
+                    (ceil((b[2] - b[0]) * scale).toInt() + 2 * S3dRenderer.MARGIN) to (ceil((b[3] - b[1]) * scale).toInt() + 2 * S3dRenderer.MARGIN)
+                val ox = w / 2.0 - (b[0] + b[2]) / 2 * scale
+                val oy = h / 2.0 - (b[1] + b[3]) / 2 * scale
+                S3dRenderer.render(meshes, scaled, options, w, h, ox, oy, stats)
+            }
+        }
+        val cellW = rendered.flatten().maxOf { it.width }
+        val cellH = rendered.flatten().maxOf { it.height }
+        val columns = rendered.maxOf { it.size }
+        val sheet = BufferedImage(cellW * columns, cellH * rendered.size, BufferedImage.TYPE_INT_ARGB)
+        val g = sheet.createGraphics()
+        options.background?.let { g.color = java.awt.Color(it); g.fillRect(0, 0, sheet.width, sheet.height) }
+        rendered.forEachIndexed { r, row ->
+            row.forEachIndexed { c, image -> g.drawImage(image, c * cellW + (cellW - image.width) / 2, r * cellH + (cellH - image.height) / 2, null) }
+        }
+        g.dispose()
+        if (clamped) warnings += "A model has fewer frames than frame ${request.frame}; its last frame was drawn"
+        if (missing.isNotEmpty()) warnings += "Textures not found (drawn grey): ${missing.joinToString()}. Add packages or folders to texturePaths."
+        val outputPath = writeBytes(request.outputPath, S3dBuilder.png(sheet))
+        return RenderS3dResult(
+            outputPath = outputPath.toString(), width = sheet.width, height = sheet.height, tiles = rendered.sumOf { it.size },
+            trianglesDrawn = stats.triangles, pixelsPerMetre = pixelsPerMetre,
+            texturesFound = found.toList(), texturesMissing = missing.toList(), warnings = warnings,
+        )
+    }
+
+    override fun exportS3dObj(request: ExportS3dObjRequest): ExportS3dObjResult {
+        requireS3dTgi(request.tgi)
+        val warnings = mutableListOf<String>()
+        val model = S3dMeshModel.fromS3d(decodeS3d(readPackage(request.path), request.tgi))
+        if (request.frame !in 0 until model.frameCount) throw InputError("frame must be between 0 and ${model.frameCount - 1}")
+        val objPath = Path.of(request.outputPath).toAbsolutePath().normalize()
+        val directory = objPath.parent ?: Path.of("").toAbsolutePath()
+        val stem = objPath.fileName.toString().substringBeforeLast('.')
+        val mtlName = "$stem.mtl"
+        val library = S3dTextureLibrary(handler, request.texturePaths, warnings)
+        val names = HashSet<String>()
+        val meshes = model.meshes.mapIndexedNotNull { i, mesh ->
+            val frame = mesh.frames[request.frame].takeIf { it.indices.isNotEmpty() } ?: return@mapIndexedNotNull null
+            var name = (mesh.name ?: "mesh_$i").replace(Regex("\\s+"), "_")
+            if (!names.add(name)) name = "${name}_$i".also { names.add(it) }
+            name to frame
+        }
+        fun materialName(frame: MFrame) = S3dMeshModel.texture(frame.material)?.let { "tex_%08X".format(it) } ?: "untextured"
+        val mtl = StringBuilder("# Written by dbpf-mcp export_s3d_obj\n")
+        val pngs = mutableListOf<String>()
+        val missing = sortedSetOf<String>()
+        meshes.map { it.second }.distinctBy(::materialName).forEach { frame ->
+            val name = materialName(frame)
+            mtl.append("newmtl ").append(name).append("\nKd 1.000 1.000 1.000\n")
+            val id = S3dMeshModel.texture(frame.material) ?: return@forEach
+            val texture = library.find(Path.of(request.path), request.tgi.group, id)
+            if (texture == null) {
+                missing += formatHex32(id)
+                return@forEach
+            }
+            val png = writeBytes(directory.resolve("$name.png").toString(), S3dBuilder.png(texture.image.toBufferedImage()))
+            pngs += png.toString()
+            mtl.append("map_Kd ").append(png.fileName).append('\n')
+            if (S3dMeshModel.hasFlag(frame.material, 0) || S3dMeshModel.hasFlag(frame.material, 4)) mtl.append("map_d ").append(png.fileName).append('\n')
+        }
+        writeBytes(objPath.toString(), ObjFormat.write(meshes, mtlName, ::materialName).toByteArray(StandardCharsets.UTF_8))
+        val mtlPath = writeBytes(directory.resolve(mtlName).toString(), mtl.toString().toByteArray(StandardCharsets.UTF_8))
+        if (missing.isNotEmpty()) warnings += "Textures not found: ${missing.joinToString()}. Add packages or folders to texturePaths."
+        if (model.frameCount > 1) warnings += "The model has ${model.frameCount} frames; frame ${request.frame} was exported"
+        return ExportS3dObjResult(
+            objPath = objPath.toString(), mtlPath = mtlPath.toString(), texturePngs = pngs, meshCount = meshes.size,
+            vertexCount = meshes.sumOf { it.second.vertices.size }, triangleCount = meshes.sumOf { it.second.indices.size / 3 },
+            texturesMissing = missing.toList(), warnings = warnings,
+        )
+    }
+
+    private class S3dSlot(val tgi: Tgi, val zoom: Int?, val rotation: Int, val model: MModel)
+
+    private fun s3dSlots(variants: S3dVariants): List<Pair<Int?, Int>> = when (variants) {
+        S3dVariants.SINGLE -> listOf(null to 0)
+        S3dVariants.ZOOMS -> (1..5).map { it to 0 }
+        S3dVariants.RKT1 -> (1..5).flatMap { zoom -> (0..3).map { zoom to it } }
+    }
+
+    /** Maxis' model families: +0x100 per zoom (zoom 1 first), +0x10 per rotation. */
+    private fun slotTgi(base: Tgi, zoom: Int?, rotation: Int): Tgi {
+        val instance = base.instance + ((zoom ?: 1) - 1) * 0x100L + rotation * 0x10L
+        if (instance > 0xFFFF_FFFFL) throw InputError("The model family of ${formatTgi(base)} runs past instance FFFFFFFF")
+        return base.copy(instance = instance)
+    }
+
+    private fun requireS3dTgi(tgi: Tgi) {
+        if (tgi.type != SC4TypeIds.S3D || listOf(tgi.group, tgi.instance).any { it !in 0..0xFFFF_FFFFL }) {
+            throw InputError("${formatTgi(tgi)} is not an S3D key (type 5AD0E817)")
+        }
+    }
+
+    private fun parseTgiText(text: String): Tgi {
+        val parts = text.trim().split('-', ':', ' ').filter { it.isNotEmpty() }
+        if (parts.size != 3) throw InputError("TGI must be type-group-instance in hexadecimal: $text")
+        val ids = parts.mapIndexed { i, p -> S3dBuilder.parseId(p, listOf("type", "group", "instance")[i]) }
+        return Tgi(ids[0], ids[1], ids[2])
+    }
+
+    private fun decodeS3d(dbpf: io.github.memo33.scdbpf.DbpfFile, tgi: Tgi): S3d = try {
+        decodeS3dEntry(findEntry(dbpf, tgi)).content()
+    } catch (error: com.github.caspervg.dbpfmcp.core.DbpfException) {
+        throw error
+    } catch (exception: Exception) {
+        throw DecodeError("Failed to decode S3D ${formatTgi(tgi)}", exception)
+    }
+
+    /** Prop exemplar after Maxis' Street4x1x2_Bench (0x2A8C0000), plus Previewable and families as NAM's own props. */
+    private fun propExemplar(spec: S3dPropExemplarSpec, output: S3dOutputOptions, model: MModel): ExemplarWriteEntry {
+        val key = when (output.variants) {
+            S3dVariants.SINGLE -> 0x27812820L       // ResourceKeyType0: one model for all zooms and rotations
+            S3dVariants.RKT1 -> 0x27812821L         // ResourceKeyType1: the 5 x 4 model family
+            S3dVariants.ZOOMS -> throw InputError("A prop exemplar needs variants single or rkt1")
+        }
+        val size = spec.occupantSize?.also { if (it.size != 3) throw InputError("exemplar.occupantSize must be [x, y, z]") }
+            ?: S3dMeshModel.bounds(model).let { b ->
+                if (b == null) listOf(0.1, 0.1, 0.1) else listOf(
+                    (b.max.x - b.min.x).toDouble(), (b.max.y - minOf(b.min.y, 0f)).toDouble(), (b.max.z - b.min.z).toDouble(),
+                ).map { maxOf(0.1, it) }
+            }
+        val zooms = spec.appearanceZooms.also { z -> if (z.isEmpty() || z.any { it !in 1..5 }) throw InputError("exemplar.appearanceZooms must be zooms 1-5") }
+        fun p(id: Long, type: String, vararg values: JsonElement) = ExemplarPropertyInput(id, type, values.toList())
+        fun u(v: Long) = JsonPrimitive(v)
+        val properties = listOfNotNull(
+            p(0x10, "Uint32", u(0x1E)),
+            p(0x20, "String", JsonPrimitive(spec.name)),
+            p(0x0ABFC024, "Uint32", u(zooms.sumOf { 1L shl (it - 1) })),         // AppearanceZoomsFlag
+            p(0x27812810, "Float32", *size.map { JsonPrimitive(it) }.toTypedArray()),   // Occupant Size
+            p(key, "Uint32", u(SC4TypeIds.S3D), u(output.tgi.group), u(output.tgi.instance)),
+            spec.families.takeIf { it.isNotEmpty() }?.let { f ->
+                p(0x27812870, "Uint32", *f.map { u(S3dBuilder.parseId(it, "exemplar.families")) }.toTypedArray())
+            },
+            p(0x49A1E05A, "Uint32", u(0x49A1E995)),                             // Requester Satisfaction, as the bench
+            p(0x4A89FCF3, "Bool", JsonPrimitive(spec.previewable)),             // Previewable
+            p(0x69F14D33, "Bool", JsonPrimitive(spec.orientToSlope)),           // Orient To Slope
+            p(0x8A5E5DB8, "Bool", JsonPrimitive(true)),                         // Is Ground Model
+        )
+        val tgi = Tgi(SC4TypeIds.EXEMPLAR, S3dBuilder.parseId(spec.group, "exemplar.group"), S3dBuilder.parseId(spec.instance, "exemplar.instance"))
+        return ExemplarWriteEntry(tgi = tgi, properties = properties)
+    }
+
+    /** Encode, write and read back every S3D entry; the readback is what scdbpf and read_s3d see. */
+    private fun writeS3dPackage(
+        output: S3dOutputOptions,
+        models: List<S3dSlot>,
+        extra: List<BufferedEntry<out DbpfType>>,
+        written: MutableList<S3dWrittenEntry>,
+        warnings: MutableList<String>,
+    ): WriteS3dResult {
+        val all = models.map { it.tgi } + extra.map { tgiToDomain(it.tgi()) }
+        all.groupBy { it }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
+            throw InputError("Two written entries share TGI ${formatTgi(it)}")
+        }
+        val s3dEntries = models.map { BufferedEntry.apply(domainToScTgi(it.tgi), S3dMeshModel.toS3d(it.model), output.compressed) }
+        val (file, count) = writeDbpfPackage(output.outputPath, output.overwrite, output.merge, s3dEntries + extra)
+        val readBack = readPackage(file.absolutePath)
+        val entries = models.map { slot ->
+            val model = try {
+                S3dMeshModel.fromS3d(decodeS3d(readBack, slot.tgi))
+            } catch (exception: Exception) {
+                throw PackageError("The written S3D ${formatTgi(slot.tgi)} does not read back: ${exception.message}", exception)
+            }
+            S3dWrittenEntry(
+                tgi = slot.tgi, kind = KnownEntryKind.S3D, zoom = slot.zoom, rotation = slot.zoom?.let { slot.rotation },
+                meshCount = model.meshes.size,
+                vertexCount = model.meshes.sumOf { m -> m.frames.sumOf { it.vertices.size } },
+                triangleCount = model.meshes.sumOf { m -> m.frames.sumOf { it.indices.size / 3 } },
+                bounds = S3dMeshModel.bounds(model),
+            )
+        }
+        return WriteS3dResult(file.absolutePath, entries + written, count, file.length(), warnings.distinct())
     }
 
     override fun readS3d(request: ReadS3dRequest): S3dModel {

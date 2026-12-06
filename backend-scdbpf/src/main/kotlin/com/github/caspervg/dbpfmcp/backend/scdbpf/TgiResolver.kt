@@ -21,7 +21,6 @@ import io.github.memo33.scdbpf.Tgi as ScTgi
 import io.github.memo33.scdbpf.DbpfProperty.`ValueType$` as ScValueTypeObject
 import io.github.memo33.scdbpf.compat.ExceptionHandler
 import scala.jdk.javaapi.CollectionConverters
-import java.io.RandomAccessFile
 import java.nio.file.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
@@ -52,7 +51,7 @@ internal class TgiResolver {
 
         PluginLoadOrder.files(root, warnings).forEach { file ->
             // The game skips files that are not DBPF, for example DLLs and readmes.
-            if (!hasDbpfSignature(file)) return@forEach
+            if (!PluginLoadOrder.hasDbpfSignature(file)) return@forEach
             val dbpf = try {
                 DbpfFile.read(file.toFile(), handler) as DbpfFile
             } catch (exception: Exception) {
@@ -174,15 +173,6 @@ internal class TgiResolver {
         }
     }
 
-    private fun hasDbpfSignature(file: Path): Boolean = try {
-        RandomAccessFile(file.toFile(), "r").use { raf ->
-            val bytes = ByteArray(4)
-            raf.length() >= 4 && raf.read(bytes) == 4 && bytes.contentEquals(DBPF_SIGNATURE)
-        }
-    } catch (exception: Exception) {
-        false
-    }
-
     private class FoundCopy(
         root: Path,
         val file: Path,
@@ -204,8 +194,6 @@ internal class TgiResolver {
     }
 
     private companion object {
-        val DBPF_SIGNATURE = "DBPF".toByteArray(Charsets.US_ASCII)
-
         fun tgiToDomain(tgi: ScTgi): Tgi = Tgi(
             type = (tgi.tid() as Number).toLong() and 0xFFFF_FFFFL,
             group = (tgi.gid() as Number).toLong() and 0xFFFF_FFFFL,

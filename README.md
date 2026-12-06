@@ -1,6 +1,6 @@
 # dbpf-mcp
 
-`dbpf-mcp` is a Kotlin/JVM Model Context Protocol server for reading and writing SimCity 4 DBPF packages. It exposes tools for listing package entries, indexing Plugins folders, decoding common SC4 resource types, exporting decoded resources to text or image files, and creating/patching new DBPF packages (exemplars, cohorts, LTEXT, Lua, FSH textures, Network INI resources, and raw entries). It can also scale, move and rotate S3D model geometry.
+`dbpf-mcp` is a Kotlin/JVM Model Context Protocol server for reading and writing SimCity 4 DBPF packages. It exposes tools for listing package entries, indexing Plugins folders, decoding common SC4 resource types, exporting decoded resources to text or image files, and creating/patching new DBPF packages (exemplars, cohorts, LTEXT, Lua, FSH textures, Network INI resources, and raw entries). It can also build, edit and render S3D models, and export them to OBJ.
 
 The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 
@@ -17,6 +17,8 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 - Decode SC4PATHS entries as JSON or canonical path text, either in-memory or exported to disk.
 - Decode LTEXT, text Lua, S3D metadata, FSH metadata, image entries, and raw entry previews.
 - Export selected FSH bitmap images as PNG files.
+- Render S3D models with their FSH textures to PNG with the game camera (`render_s3d_png`): any zoom and rotation, sheets of all rotations and zooms, a scene of several models, shaded or wireframe modes to show shape, and a night view (dimmed light, then the night textures at instance + `0x8000` at full brightness, as the game's decal layer). RKT1 families draw the entry the game uses for each view.
+- Export one frame of an S3D model as Wavefront OBJ with an MTL file and PNG textures (`export_s3d_obj`), for Blender and other 3D tools.
 - Decode individual exemplar property values for quick property interpretation, and describe properties from the bundled registry (`describe_property`).
 - Explain a single entry in concise SC4 terms (`explain_entry`).
 - Read any entry as raw bytes with previews (`read_raw_entry`), and decode standalone QFS/RefPack payloads from base64 (`decode_qfs`).
@@ -33,6 +35,8 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 - `write_raw_entries`: write arbitrary bytes to any TGI with no format decoding, for entry kinds without a dedicated encoder (KEYCFG, TAB, RUL, EFFDIR, PNG, etc.).
 - `write_ini`: install exact Network INI text at a caller-specified TGI in a new or existing DBPF package. `merge: true` preserves unrelated package entries and replaces the matching TGI.
 - `transform_s3d`: rotate one S3D model about the vertical Y axis, then scale it about the origin, then translate it, and write the result as the only entry in a new package. The rotation pivot can be `"origin"` (default), `"center"` (XZ centre of the model's bounding box) or an explicit `{x, z}` point. The result reports the model's bounds before and after, plus warnings. UVs, materials, topology, animation and registration points are not changed. The output file must not exist yet; this tool never overwrites. **Rotation is only valid for True3D models:** pre-rendered (BAT/view-based) models have textures baked for each camera view and will look wrong when rotated.
+- `build_s3d`: build an S3D model from a mesh spec in one call. Parts are boxes, cylinders, prisms from a 2D outline, quads, raw triangle lists and OBJ files; each has a transform and UV mapping. Materials are FSH textures (optionally encoded from PNG files) or plain colours shaded through a generated brightness atlas, with opaque, cutout or blend alpha. Meshes can have keyframe animation and a minimum zoom. It can write one entry, the five zoom models or the full RKT1 family (5 zooms x 4 rotations), the textures, and a prop exemplar after Maxis' plain prop. Every written model is read back to check it.
+- `edit_s3d`: apply an ordered list of operations to an existing S3D model and write one entry, the five zooms or the RKT1 family: transform (with mirroring; the winding is fixed), align, UV changes, clip at planes, remove or keep meshes, remap textures, change materials, merge other models, flip winding and double-sided. It can edit all five zoom models, or all 20 entries of an RKT1 family (`sourceVariants: "rkt1"`), in one call. For a family, each rotation is turned back to rotation 0 for the ops and then forward again, so BAT models keep the textures drawn for each view.
 
 Apart from `transform_s3d`, package creation tools accept `outputPath`, `overwrite` (replace an existing file entirely), and `merge` (keep existing entries not addressed by the request and replace/append by TGI). They also accept `compressed` (QFS-compress new entries, default true) and reject duplicate TGIs within one request.
 
@@ -50,7 +54,7 @@ Experimental tools:
 | Properties | `describe_property`, `decode_property_value` |
 | Text & Lua | `read_ltext`, `write_ltext`, `read_lua`, `export_lua_text`, `write_lua_entry` |
 | SC4PATHS | `read_sc4paths`, `read_sc4paths_text`, `export_sc4paths_text`, `export_sc4paths_json` |
-| Models | `read_s3d`, `transform_s3d` |
+| Models | `read_s3d`, `transform_s3d`, `build_s3d`, `edit_s3d`, `render_s3d_png`, `export_s3d_obj` |
 | Textures & images | `read_fsh`, `read_image_entry`, `export_fsh_png`, `write_fsh` |
 | Network INI | `read_ini`, `write_ini` |
 | Raw & low-level | `read_raw_entry`, `write_raw_entries`, `decode_qfs` |
@@ -140,7 +144,7 @@ Typical workflow:
 5. Use export tools such as `export_exemplar_text`, `export_cohort_text`, `export_sc4paths_text`, `export_sc4paths_json`, `export_lua_text`, or `export_fsh_png` when you want files written to disk.
 6. Use write tools such as `write_exemplars`, `patch_exemplar`, `write_ltext`, `write_lua_entry`, `write_fsh`, or `write_raw_entries` to create or update a `.dat`.
 7. Use `read_ini` / `write_ini` for Network INI text stored directly in DBPF entries.
-8. Use `transform_s3d` to scale, move or rotate (True3D only) a model entry into a new package.
+8. Use `build_s3d` to make a model, `edit_s3d` to change one, and `render_s3d_png` to check how it looks in game. Use `export_s3d_obj` and the `obj` part of `build_s3d` to go through Blender.
 
 TGI arguments can be supplied either as one string:
 
@@ -186,7 +190,10 @@ Exemplar patches follow `SC4ResourceLoadingHooks.dll`: only the winning copy of 
 - This is still in development. Tool output schemas may still evolve.
 - Folder-wide scanning happens only through `index_plugins` and `resolve_tgi`; other tools expect one DBPF package path.
 - Cross-package parent cohort resolution requires a current Plugins index and is limited to entries present in that index.
-- S3D support reports model metadata, mesh group summaries, materials, and animation metadata; it does not export full geometry, and there is no `write_s3d`.
+- `render_s3d_png` uses the game camera: yaw -22.5 degrees and pitch 30, 35, 40, 45, 45 degrees for zooms 1 to 5, as SC4PIM-X and the plop thumbnail renderer. The pixel scale halves per zoom from 7 pixels per metre at zoom 5, as in SC4PIM-X. It draws no shadows, night lights or terrain.
+- Textures are found by (FSH, group, instance): the S3D's own group, then `0x1ABE787D`; Maxis models (group `0xBADB57F1`) use `0x1ABE787D` only. Add the game folder or packages to `texturePaths` for textures outside the model's package.
+- `build_s3d`, and `edit_s3d` from one model or five zooms, make rotations 1 to 3 of an RKT1 family by turning rotation 0, which is right for True3D models only. For a BAT family, edit all 20 entries with `sourceVariants: "rkt1"`. The prop exemplar covers plain props (ResourceKeyType0 or 1), not state or timed props.
+- OBJ round trips keep geometry, UVs and texture instances (materials named `tex_<instance>`), not material flags or animation.
 - `transform_s3d` transforms one S3D entry at a time: other zoom/rotation variants, textures and exemplars are not copied or updated, and registration points are not transformed.
 - `read_keycfg` and `read_tab_binary` are not finished.
 - `write_fsh` cannot encode Dxt5 (the bundled scdbpf version only supports Dxt5 decode) and does not generate mip levels automatically; callers must supply each mip image pre-downscaled.
