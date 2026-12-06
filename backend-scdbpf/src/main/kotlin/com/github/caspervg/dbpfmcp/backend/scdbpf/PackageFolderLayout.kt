@@ -24,7 +24,7 @@ internal object PackageFolderLayout {
         SC4TypeIds.LUA to "Lua",
         SC4TypeIds.PNG to "PNG",
         SC4TypeIds.KEYCFG to "KEYCFG",
-        SC4TypeIds.TAB to "TAB",
+        SC4TypeIds.CURSOR to "Cursor",
         SC4TypeIds.RUL to "RUL",
         SC4TypeIds.EFFDIR to "EffDir",
         SC4TypeIds.FSH to "FSH",

@@ -32,7 +32,7 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 - `write_ltext`: create a DBPF package with new LTEXT (localizable text) entries.
 - `write_lua_entry`: create a package with one text Lua entry, or explicitly patch an existing package with `merge: true`.
 - `write_fsh`: create a DBPF package with new FSH texture entries encoded from PNG images. Supports Dxt1, Dxt3, Dxt5, A8R8G8B8, A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4, multiple elements per entry, and caller-supplied mip chains. Use Dxt5 for smooth alpha (overlays, decals).
-- `write_raw_entries`: write arbitrary bytes to any TGI with no format decoding, for entry kinds without a dedicated encoder (KEYCFG, TAB, RUL, EFFDIR, PNG, etc.).
+- `write_raw_entries`: write arbitrary bytes to any TGI with no format decoding, for entry kinds without a dedicated encoder (KEYCFG, cursors, RUL, EFFDIR, PNG, etc.).
 - `write_ini`: install exact Network INI text at a caller-specified TGI in a new or existing DBPF package. `merge: true` preserves unrelated package entries and replaces the matching TGI.
 - `transform_s3d`: rotate one S3D model about the vertical Y axis, then scale it about the origin, then translate it, and write the result as the only entry in a new package. The rotation pivot can be `"origin"` (default), `"center"` (XZ centre of the model's bounding box) or an explicit `{x, z}` point. The result reports the model's bounds before and after, plus warnings. UVs, materials, topology, animation and registration points are not changed. The output file must not exist yet; this tool never overwrites. **Rotation is only valid for True3D models:** pre-rendered (BAT/view-based) models have textures baked for each camera view and will look wrong when rotated.
 - `build_s3d`: build an S3D model from a mesh spec in one call. Parts are boxes, cylinders, prisms from a 2D outline, quads, raw triangle lists and OBJ files; each has a transform and UV mapping. Materials are FSH textures (optionally encoded from PNG files) or plain colours shaded through a generated brightness atlas, with opaque, cutout or blend alpha. Meshes can have keyframe animation and a minimum zoom. It can write one entry, the five zoom models or the full RKT1 family (5 zooms x 4 rotations), the textures, and a prop exemplar after Maxis' plain prop. Every written model is read back to check it.
@@ -55,10 +55,10 @@ Keep a package as text files in git and build the `.dat` from them, as the [CAM 
 
 Export then build gives the same entries: tested on `EP1.dat` (4098 entries, all byte-identical) and on a 5150-entry mod package (all byte-identical or with the same decoded exemplar values).
 
-Experimental tools:
+Keyboard shortcuts and cursors:
 
-- `read_keycfg`: heuristic decoder for KEYCFG/TAB-like text resources. It may return noisy fragments and may not reconstruct shortcut records.
-- `read_tab_binary`: structural binary probe for compiled TAB resources. It returns little-endian words and chunks, not a semantic TAB model.
+- `read_keycfg`: read a KEYCFG keyboard shortcut table (type `0xA2E3D533`) the way the game parses it. Returns one binding per line: key, modifiers, the key code the game registers, command ID and data words, the command name where it is known (city view commands), and the quoted description. It marks a binding that the game drops because an earlier line binds the same key, and lists lines that the game rejects.
+- `read_cursor`: read a mouse cursor (type `0xAA5C3144`), which is a Windows `.cur` file. The group is the bit depth the game loads it for (1, 4, 8 or 32) and the instance is the cursor ID. Returns each image's size, colour count, hotspot and bitmap header. Export folders put cursors in `Cursor/`.
 
 ## Tool reference
 
@@ -74,7 +74,7 @@ Experimental tools:
 | Network INI | `read_ini`, `write_ini` |
 | Raw & low-level | `read_raw_entry`, `write_raw_entries`, `decode_qfs` |
 | Package folders | `export_package_to_folder`, `build_package_from_folder` |
-| Experimental | `read_keycfg`, `read_tab_binary` |
+| Keyboard & cursors | `read_keycfg`, `read_cursor` |
 
 ## Project structure
 
@@ -211,7 +211,6 @@ Exemplar patches follow `SC4ResourceLoadingHooks.dll`: only the winning copy of 
 - `build_s3d`, and `edit_s3d` from one model or five zooms, make rotations 1 to 3 of an RKT1 family by turning rotation 0, which is right for True3D models only. For a BAT family, edit all 20 entries with `sourceVariants: "rkt1"`. The prop exemplar covers plain props (ResourceKeyType0 or 1), not state or timed props.
 - OBJ round trips keep geometry, UVs and texture instances (materials named `tex_<instance>`), not material flags or animation.
 - `transform_s3d` transforms one S3D entry at a time: other zoom/rotation variants, textures and exemplars are not copied or updated, and registration points are not transformed.
-- `read_keycfg` and `read_tab_binary` are not finished.
 - `write_fsh` cannot encode Dxt5 (the bundled scdbpf version only supports Dxt5 decode) and does not generate mip levels automatically; callers must supply each mip image pre-downscaled.
 - `write_ltext` always encodes UTF-16 LTEXT; other LTEXT formats are not selectable in the bundled scdbpf version.
 - `write_ini` stores the supplied text exactly; it does not parse, normalize, reorder, or deduplicate Network INI rules.

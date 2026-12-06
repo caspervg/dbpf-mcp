@@ -372,7 +372,8 @@ internal class ScdbpfPluginIndexer {
                         group = parseHex(obj.requiredString("group")),
                         instance = parseHex(obj.requiredString("instance")),
                     ),
-                    kind = KnownEntryKind.valueOf(obj.requiredString("kind")),
+                    // From the type, so that an index written before a kind was renamed still loads.
+                    kind = kindForType(parseHex(obj.requiredString("type"))),
                     label = obj.string("label"),
                     exemplarName = obj.string("exemplarName"),
                     exemplarType = obj.string("exemplarType"),

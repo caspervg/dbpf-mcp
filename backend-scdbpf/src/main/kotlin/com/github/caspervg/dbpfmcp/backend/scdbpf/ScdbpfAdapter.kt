@@ -42,6 +42,7 @@ import com.github.caspervg.dbpfmcp.core.IndexStatusResult
 import com.github.caspervg.dbpfmcp.core.InspectPackageRequest
 import com.github.caspervg.dbpfmcp.core.InspectPackageResult
 import com.github.caspervg.dbpfmcp.core.InputError
+import com.github.caspervg.dbpfmcp.core.CursorModel
 import com.github.caspervg.dbpfmcp.core.KeyCfgModel
 import com.github.caspervg.dbpfmcp.core.KnownEntryKind
 import com.github.caspervg.dbpfmcp.core.LTextModel
@@ -61,12 +62,12 @@ import com.github.caspervg.dbpfmcp.core.ReadExemplarRequest
 import com.github.caspervg.dbpfmcp.core.ReadExemplarTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadFshRequest
 import com.github.caspervg.dbpfmcp.core.ReadImageEntryRequest
+import com.github.caspervg.dbpfmcp.core.ReadCursorRequest
 import com.github.caspervg.dbpfmcp.core.ReadKeyCfgRequest
 import com.github.caspervg.dbpfmcp.core.ReadLTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadLuaRequest
 import com.github.caspervg.dbpfmcp.core.ReadS3dRequest
 import com.github.caspervg.dbpfmcp.core.ReadSC4PathsRequest
-import com.github.caspervg.dbpfmcp.core.ReadTabBinaryRequest
 import com.github.caspervg.dbpfmcp.core.RawEntryModel
 import com.github.caspervg.dbpfmcp.core.ReadRawEntryRequest
 import com.github.caspervg.dbpfmcp.core.SC4PathCoordinate
@@ -91,7 +92,6 @@ import com.github.caspervg.dbpfmcp.core.S3dPropSummary
 import com.github.caspervg.dbpfmcp.core.S3dRegpSummary
 import com.github.caspervg.dbpfmcp.core.S3dVertGroupSummary
 import com.github.caspervg.dbpfmcp.core.SummarizePackageRequest
-import com.github.caspervg.dbpfmcp.core.TabBinaryModel
 import com.github.caspervg.dbpfmcp.core.Tgi
 import com.github.caspervg.dbpfmcp.core.TextEntryModel
 import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
@@ -1284,50 +1284,25 @@ class ScdbpfAdapter : DbpfService {
     }
 
     override fun readKeyCfg(request: ReadKeyCfgRequest): KeyCfgModel {
-        val maxBytes = request.maxBytes
-        if (maxBytes != null && maxBytes <= 0) {
-            throw InputError("maxBytes must be > 0")
-        }
-        val dbpf = readPackage(request.path)
-        val entry = findEntry(dbpf, request.tgi)
-        val rawEntry = try {
-            entry.toRawEntry(handler) as RawEntry
-        } catch (exception: Exception) {
-            throw DecodeError("Failed to read KEY resource ${request.tgi}", exception)
-        }
-        val bytes = Input.slurpBytes(rawEntry.input(), handler) as ByteArray
-        val slice = if (maxBytes != null && bytes.size > maxBytes) bytes.copyOf(maxBytes) else bytes
-        return decodeKeyCfgPayload(
-            bytes = slice,
-            compressed = rawEntry.compressed(),
-            tgi = request.tgi,
-        )
+        val (bytes, compressed) = readDecompressedEntry(request.path, request.tgi, "KEYCFG")
+        return decodeKeyCfgPayload(bytes = bytes, compressed = compressed, tgi = request.tgi)
     }
 
-    override fun readTabBinary(request: ReadTabBinaryRequest): TabBinaryModel {
-        val maxBytes = request.maxBytes
-        val maxWords = request.maxWords ?: 128
-        if (maxBytes != null && maxBytes <= 0) {
-            throw InputError("maxBytes must be > 0")
-        }
-        if (maxWords <= 0) {
-            throw InputError("maxWords must be > 0")
-        }
-        val dbpf = readPackage(request.path)
-        val entry = findEntry(dbpf, request.tgi)
+    override fun readCursor(request: ReadCursorRequest): CursorModel {
+        val (bytes, compressed) = readDecompressedEntry(request.path, request.tgi, "cursor")
+        return decodeCursorPayload(bytes = bytes, compressed = compressed, tgi = request.tgi)
+    }
+
+    private fun readDecompressedEntry(path: String, tgi: Tgi, kind: String): Pair<ByteArray, Boolean> {
+        val dbpf = readPackage(path)
+        val entry = findEntry(dbpf, tgi)
         val rawEntry = try {
             entry.toRawEntry(handler) as RawEntry
         } catch (exception: Exception) {
-            throw DecodeError("Failed to read TAB resource ${request.tgi}", exception)
+            throw DecodeError("Failed to read $kind resource ${formatTgi(tgi)}", exception)
         }
-        val bytes = Input.slurpBytes(rawEntry.input(), handler) as ByteArray
-        val slice = if (maxBytes != null && bytes.size > maxBytes) bytes.copyOf(maxBytes) else bytes
-        return decodeTabBinaryPayload(
-            bytes = slice,
-            compressed = rawEntry.compressed(),
-            tgi = request.tgi,
-            maxWords = maxWords,
-        )
+        val storedBytes = Input.slurpBytes(rawEntry.input(), handler) as ByteArray
+        return decodeTextEntryPayload(storedBytes, tgi) to rawEntry.compressed()
     }
 
     override fun readRawEntry(request: ReadRawEntryRequest): RawEntryModel {
@@ -2266,7 +2241,7 @@ class ScdbpfAdapter : DbpfService {
         KnownEntryKind.PNG, KnownEntryKind.FSH -> 4
         KnownEntryKind.S3D -> 5
         KnownEntryKind.SC4PATHS -> 6
-        KnownEntryKind.KEYCFG, KnownEntryKind.TAB -> 7
+        KnownEntryKind.KEYCFG, KnownEntryKind.CURSOR -> 7
         KnownEntryKind.RUL, KnownEntryKind.EFFDIR -> 8
         KnownEntryKind.UNKNOWN -> 9
     }
@@ -2279,8 +2254,8 @@ class ScdbpfAdapter : DbpfService {
         KnownEntryKind.PNG, KnownEntryKind.FSH -> "Image or texture resource; use read_image_entry/read_fsh for preview metadata."
         KnownEntryKind.S3D -> "3D model resource; use read_s3d for model metadata."
         KnownEntryKind.SC4PATHS -> "Network path resource; use read_sc4paths for path records."
-        KnownEntryKind.KEYCFG -> "Keyboard/config resource; use read_keycfg for heuristic decoding."
-        KnownEntryKind.TAB -> "Compiled TAB resource; use read_tab_binary for structural probing."
+        KnownEntryKind.KEYCFG -> "Keyboard shortcut table; use read_keycfg for its bindings."
+        KnownEntryKind.CURSOR -> "Windows .cur mouse cursor; use read_cursor for its images and hotspot."
         KnownEntryKind.RUL, KnownEntryKind.EFFDIR -> "Known SC4 resource type that is not semantically decoded yet."
         KnownEntryKind.UNKNOWN -> "Unknown type with a label; use read_raw_entry for previews."
     }
