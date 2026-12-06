@@ -37,7 +37,7 @@ import scala.jdk.javaapi.CollectionConverters
 import java.io.File
 import java.nio.charset.StandardCharsets
 
-internal class ScdbpfEntryExplainer {
+internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndexer) {
     private val handler: ExceptionHandler = io.github.memo33.scdbpf.`package`.strategy().throwExceptions()
 
     fun explainEntry(request: ExplainEntryRequest): ExplainEntryResult {
@@ -267,7 +267,7 @@ internal class ScdbpfEntryExplainer {
         CollectionConverters.asJava(dbpf.entries())
             .map { it as StreamedEntry }
             .firstOrNull { tgiToDomain(it.tgi()) == tgi }
-            ?: throw PackageError("Entry not found for TGI $tgi")
+            ?: throw PackageError(entryNotFoundMessage(pluginIndexer, dbpf.file(), tgi))
 
     @Suppress("UNCHECKED_CAST")
     private fun decodeExemplarEntry(entry: StreamedEntry): BufferedEntry<Exemplar> {

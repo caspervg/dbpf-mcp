@@ -8,7 +8,10 @@ data class Tgi(
     val type: Long,
     val group: Long,
     val instance: Long,
-)
+) {
+    /** The form the tools accept, so a TGI in an error message can go straight back into a call. */
+    override fun toString(): String = "%08X-%08X-%08X".format(type, group, instance)
+}
 
 @Serializable
 enum class KnownEntryKind {

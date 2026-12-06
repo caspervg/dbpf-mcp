@@ -437,6 +437,41 @@ internal class ScdbpfPluginIndexer {
     private fun JsonObject.string(name: String): String? =
         this[name]?.jsonPrimitive?.contentOrNull
 
+    /**
+     * Packages that contain [tgi], from the widest existing index whose root folder contains [packageFile].
+     * Returns null when no index covers the package.
+     */
+    fun locateInIndexes(packageFile: Path, tgi: Tgi, limit: Int = 10): EntryLocations? {
+        val file = packageFile.toAbsolutePath().normalize()
+        val cacheDir = indexPath(file).parent
+        if (!cacheDir.isDirectory()) return null
+        val index = Files.list(cacheDir).use { stream -> stream.filter { it.name.endsWith(".jsonl") }.toList() }
+            .mapNotNull { index ->
+                val root = runCatching {
+                    index.toFile().bufferedReader().use { it.readLine() }
+                        ?.let { json.parseToJsonElement(it).jsonObject.string("rootPath") }
+                        ?.let { Path.of(it).normalize() }
+                }.getOrNull()
+                root?.takeIf { file.startsWith(it) }?.let { index to it }
+            }
+            .minByOrNull { (_, root) -> root.nameCount }
+            ?: return null
+        // A plain text match first, so only the matching lines of a large index are parsed.
+        val keys = listOf(
+            "\"type\":\"${formatHex32(tgi.type)}\"",
+            "\"group\":\"${formatHex32(tgi.group)}\"",
+            "\"instance\":\"${formatHex32(tgi.instance)}\"",
+        )
+        val packages = index.first.toFile().bufferedReader().useLines { lines ->
+            lines.filter { line -> keys.all { it in line } }
+                .mapNotNull { json.parseToJsonElement(it).jsonObject.string("packagePath") }
+                .filter { Path.of(it).normalize() != file }
+                .distinct()
+                .toList()
+        }
+        return EntryLocations(index.second.absolutePathString(), packages.take(limit), packages.size)
+    }
+
     private fun JsonObject.requiredString(name: String): String =
         string(name) ?: throw PackageError("Corrupt index entry missing $name")
 
@@ -450,6 +485,23 @@ private data class IndexedExemplarHint(
     val objectClass: String,
     val propertyIds: List<Long>,
 )
+
+internal data class EntryLocations(
+    val rootPath: String,
+    val packagePaths: List<String>,
+    val totalPackages: Int,
+)
+
+/** "Entry not found" message. When an index covers the package, it names the packages that do have the entry. */
+internal fun entryNotFoundMessage(indexer: ScdbpfPluginIndexer, packageFile: File, tgi: Tgi): String {
+    val base = "Entry $tgi is not in ${packageFile.absolutePath}."
+    val found = runCatching { indexer.locateInIndexes(packageFile.toPath(), tgi) }.getOrNull() ?: return base
+    if (found.packagePaths.isEmpty()) {
+        return "$base The index of ${found.rootPath} has no other package with this entry."
+    }
+    val more = if (found.totalPackages > found.packagePaths.size) " (${found.totalPackages} in total)" else ""
+    return "$base The index of ${found.rootPath} has it in$more: ${found.packagePaths.joinToString(", ")}"
+}
 
 internal sealed interface IndexedEntryLookup {
     data class Found(val packagePath: String) : IndexedEntryLookup

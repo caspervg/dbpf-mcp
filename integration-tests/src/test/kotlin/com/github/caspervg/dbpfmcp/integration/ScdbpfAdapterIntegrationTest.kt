@@ -18,6 +18,7 @@ import com.github.caspervg.dbpfmcp.core.KnownEntryKind
 import com.github.caspervg.dbpfmcp.core.ReadCohortRequest
 import com.github.caspervg.dbpfmcp.core.ReadCohortTextRequest
 import com.github.caspervg.dbpfmcp.core.ListEntriesRequest
+import com.github.caspervg.dbpfmcp.core.PackageError
 import com.github.caspervg.dbpfmcp.core.ReadExemplarRequest
 import com.github.caspervg.dbpfmcp.core.ReadExemplarTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadFshRequest
@@ -479,6 +480,42 @@ class ScdbpfAdapterIntegrationTest {
         )
         assertEquals(1, filteredSearch.totalMatches)
         assertEquals(Tgi(0x6534284AL, 0L, 0x87654321L), filteredSearch.matches.first().tgi)
+    }
+
+    @Test
+    fun `entry not found names the TGI in hex and the indexed packages that have it`() {
+        val pluginsRoot = tempDir.resolve("Plugins")
+        java.nio.file.Files.createDirectories(pluginsRoot)
+        fun writePackage(name: String, instance: Int): Path {
+            val path = pluginsRoot.resolve(name)
+            val props = CollectionConverters.asScala(
+                listOf<Tuple2<UInt, DbpfProperty.PropertyList<*>>>(Tuple2(UInt(0x20), createProperty(name))),
+            ) as IterableOnce<Tuple2<UInt, DbpfProperty.PropertyList<*>>>
+            val exemplar = ScExemplarObject.`MODULE$`.apply(ScTgi.Blank(), false, props)
+            ScDbpfFileObject.`MODULE$`.write(
+                CollectionConverters.asScala(listOf(BufferedEntry.apply(ScTgi.apply(0x6534284A, 0x0843A0E0, instance), exemplar, true))),
+                path.toFile(),
+                Option.empty(),
+                Option.empty(),
+                io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+            )
+            return path
+        }
+        val holder = writePackage("holder.dat", 0x00000001)
+        val other = writePackage("other.dat", 0x00000002)
+        val adapter = ScdbpfAdapter()
+        val wanted = Tgi(0x6534284AL, 0x0843A0E0L, 0x00000001L)
+
+        val withoutIndex = assertFailsWith<PackageError> {
+            adapter.readExemplar(ReadExemplarRequest(path = other.toString(), tgi = wanted))
+        }
+        assertTrue(withoutIndex.message!!.startsWith("Entry 6534284A-0843A0E0-00000001 is not in "), withoutIndex.message)
+
+        adapter.indexPlugins(IndexPluginsRequest(rootPath = pluginsRoot.toString()))
+        val withIndex = assertFailsWith<PackageError> {
+            adapter.readExemplar(ReadExemplarRequest(path = other.toString(), tgi = wanted))
+        }
+        assertTrue(withIndex.message!!.contains("has it in: ${holder.toAbsolutePath()}"), withIndex.message)
     }
 
     @Test

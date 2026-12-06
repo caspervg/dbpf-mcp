@@ -169,7 +169,7 @@ class ScdbpfAdapter : DbpfService {
 
     private val handler: ExceptionHandler = io.github.memo33.scdbpf.`package`.strategy().throwExceptions()
     private val pluginIndexer = ScdbpfPluginIndexer()
-    private val entryExplainer = ScdbpfEntryExplainer()
+    private val entryExplainer = ScdbpfEntryExplainer(pluginIndexer)
     private val json = Json { prettyPrint = true }
 
     private val resourceKeyPropertyIds = setOf(
@@ -1677,7 +1677,7 @@ class ScdbpfAdapter : DbpfService {
 
     private fun findEntry(dbpf: io.github.memo33.scdbpf.DbpfFile, tgi: Tgi): StreamedEntry =
         findEntryOrNull(dbpf, tgi)
-            ?: throw PackageError("Entry not found for TGI $tgi")
+            ?: throw PackageError(entryNotFoundMessage(pluginIndexer, dbpf.file(), tgi))
 
     private fun findEntryOrNull(dbpf: io.github.memo33.scdbpf.DbpfFile, tgi: Tgi): StreamedEntry? =
         CollectionConverters.asJava(dbpf.entries())
