@@ -21,7 +21,7 @@ enum class KnownEntryKind {
     LUA,
     PNG,
     KEYCFG,
-    TAB,
+    CURSOR,
     RUL,
     EFFDIR,
     FSH,
@@ -840,15 +840,12 @@ data class BuildPackageFromFolderResult(
 data class ReadKeyCfgRequest(
     val path: String,
     val tgi: Tgi,
-    val maxBytes: Int? = null,
 )
 
 @Serializable
-data class ReadTabBinaryRequest(
+data class ReadCursorRequest(
     val path: String,
     val tgi: Tgi,
-    val maxBytes: Int? = null,
-    val maxWords: Int? = null,
 )
 
 @Serializable
@@ -921,19 +918,31 @@ data class DecodedPropertyModel(
     val interpretation: JsonElement? = null,
 )
 
+/** One binding line of a KEYCFG table, as the game's cRZWinKeyAcceleratorRes parses it. */
 @Serializable
-data class KeyCfgTextFragment(
-    val offset: Int,
-    val text: String,
+data class KeyCfgBinding(
+    val line: Int,
+    val keys: String,
+    val virtualKey: Int,
+    val keyName: String? = null,
+    val keyUp: Boolean,
+    val shift: Boolean,
+    val control: Boolean,
+    val alt: Boolean,
+    /** The accelerator code the game registers: vk | up << 28 | shift 0x10000 | control 0x20000 | alt 0x40000. */
+    val keyCode: String,
+    val commandId: String,
+    val data: List<String> = emptyList(),
+    val commandName: String? = null,
+    val description: String? = null,
+    /** The game keeps the first binding of a key code and drops the others. */
+    val shadowedByLine: Int? = null,
 )
 
 @Serializable
-data class KeyCfgRecord(
-    val offset: Int,
-    val rawSegments: List<String>,
-    val keyCombination: String? = null,
-    val messageIds: List<String>,
-    val description: String? = null,
+data class KeyCfgIgnoredLine(
+    val line: Int,
+    val text: String,
 )
 
 @Serializable
@@ -941,28 +950,51 @@ data class KeyCfgModel(
     val tgi: Tgi,
     val compressed: Boolean,
     val size: Int,
-    val formatHint: String,
-    val textFragments: List<KeyCfgTextFragment>,
-    val records: List<KeyCfgRecord>,
-    val notes: List<String>,
+    val bindings: List<KeyCfgBinding>,
+    val ignoredLines: List<KeyCfgIgnoredLine>,
 )
 
 @Serializable
-data class TabBinaryChunk(
-    val offset: Int,
-    val words: List<String>,
+data class CursorBitmapHeader(
+    val headerSize: Long,
+    val width: Int,
+    /** BMP height of the XOR and AND masks together: two times the image height. */
+    val height: Int,
+    val planes: Int,
+    val bitCount: Int,
+    val compression: Long,
+    val imageSize: Long,
 )
 
 @Serializable
-data class TabBinaryModel(
+data class CursorImage(
+    val index: Int,
+    /** 0 means 256. */
+    val width: Int,
+    val height: Int,
+    val colorCount: Int,
+    val reserved: Int,
+    /** Only in cursor files (file type 2). Icon files keep planes and bit count in these words. */
+    val hotspotX: Int? = null,
+    val hotspotY: Int? = null,
+    val planes: Int? = null,
+    val bitCount: Int? = null,
+    val bytesInRes: Long,
+    val imageOffset: Long,
+    /** "bmp", "png" or "invalid". */
+    val imageFormat: String,
+    val bitmap: CursorBitmapHeader? = null,
+)
+
+@Serializable
+data class CursorModel(
     val tgi: Tgi,
     val compressed: Boolean,
     val size: Int,
-    val formatHint: String,
-    val headerWords: List<String>,
-    val words: List<String>,
-    val chunks: List<TabBinaryChunk>,
-    val notes: List<String>,
+    /** 1 = icon, 2 = cursor. */
+    val fileType: Int,
+    val images: List<CursorImage>,
+    val warnings: List<String> = emptyList(),
 )
 
 @Serializable
@@ -1176,7 +1208,7 @@ interface DbpfService {
 
     fun readKeyCfg(request: ReadKeyCfgRequest): KeyCfgModel
 
-    fun readTabBinary(request: ReadTabBinaryRequest): TabBinaryModel
+    fun readCursor(request: ReadCursorRequest): CursorModel
 
     fun readRawEntry(request: ReadRawEntryRequest): RawEntryModel
 

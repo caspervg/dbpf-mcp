@@ -44,6 +44,9 @@ import com.github.caspervg.dbpfmcp.core.ReadExemplarRequest
 import com.github.caspervg.dbpfmcp.core.ReadExemplarTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadFshRequest
 import com.github.caspervg.dbpfmcp.core.ReadImageEntryRequest
+import com.github.caspervg.dbpfmcp.core.CursorModel
+import com.github.caspervg.dbpfmcp.core.KeyCfgModel
+import com.github.caspervg.dbpfmcp.core.ReadCursorRequest
 import com.github.caspervg.dbpfmcp.core.ReadKeyCfgRequest
 import com.github.caspervg.dbpfmcp.core.ReadLTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadLuaRequest
@@ -58,7 +61,6 @@ import com.github.caspervg.dbpfmcp.core.S3dVector
 import com.github.caspervg.dbpfmcp.core.TransformS3dRequest
 import com.github.caspervg.dbpfmcp.core.TransformS3dResult
 import com.github.caspervg.dbpfmcp.core.ReadSC4PathsRequest
-import com.github.caspervg.dbpfmcp.core.ReadTabBinaryRequest
 import com.github.caspervg.dbpfmcp.core.SearchIndexRequest
 import com.github.caspervg.dbpfmcp.core.SummarizePackageRequest
 import com.github.caspervg.dbpfmcp.core.Tgi
@@ -134,11 +136,7 @@ import kotlinx.serialization.json.putJsonObject
 private const val DEFAULT_LIST_LIMIT = 200
 private const val MAX_LIST_LIMIT = 1_000
 private const val DEFAULT_RAW_MAX_BYTES = 4_096
-private const val DEFAULT_KEYCFG_MAX_BYTES = 65_536
-private const val DEFAULT_TAB_MAX_BYTES = 4_096
-private const val DEFAULT_TAB_MAX_WORDS = 128
 private const val MAX_ENTRY_PREVIEW_BYTES = 262_144
-private const val MAX_TAB_WORDS = 4_096
 
 fun main(): Unit = runBlocking {
     val adapter = ScdbpfAdapter()
@@ -1098,87 +1096,31 @@ fun main(): Unit = runBlocking {
         }
         addTool(
             name = "read_keycfg",
-            description = "Heuristically decode a KEYCFG/TAB-like DBPF entry into text fragments and candidate shortcut records",
-            inputSchema = readKeyCfgInputSchema(),
+            description = "Read a KEYCFG keyboard shortcut table (type A2E3D533) the way the game parses it. Returns one " +
+                "binding per line: key, modifiers, key code, command ID with its data words, the command name where " +
+                "it is known, and the quoted description. shadowedByLine marks a binding the game drops because an " +
+                "earlier line binds the same key code. ignoredLines lists non-comment lines that the game rejects.",
+            inputSchema = readEntryInputSchema(),
             title = "Read KEYCFG",
             toolAnnotations = readOnlyToolAnnotations("Read KEYCFG"),
         ) { request ->
             handleTool(json) {
                 val result = adapter.readKeyCfg(parseReadKeyCfgRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("compressed", result.compressed)
-                    put("size", result.size)
-                    put("formatHint", result.formatHint)
-                    putJsonArray("textFragments") {
-                        result.textFragments.forEach { fragment ->
-                            add(
-                                buildJsonObject {
-                                    put("offset", fragment.offset)
-                                    put("text", fragment.text)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("records") {
-                        result.records.forEach { record ->
-                            add(
-                                buildJsonObject {
-                                    put("offset", record.offset)
-                                    put("keyCombination", record.keyCombination?.let(::JsonPrimitive) ?: JsonNull)
-                                    putJsonArray("messageIds") {
-                                        record.messageIds.forEach { add(JsonPrimitive(it)) }
-                                    }
-                                    put("description", record.description?.let(::JsonPrimitive) ?: JsonNull)
-                                    putJsonArray("rawSegments") {
-                                        record.rawSegments.forEach { add(JsonPrimitive(it)) }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("notes") {
-                        result.notes.forEach { add(JsonPrimitive(it)) }
-                    }
-                }
+                JsonObject(encodeResult(KeyCfgModel.serializer(), result) + ("tgi" to tgiJson(result.tgi)))
             }
         }
         addTool(
-            name = "read_tab_binary",
-            description = "Probe a compiled binary TAB resource as little-endian 32-bit words",
-            inputSchema = readTabBinaryInputSchema(),
-            title = "Read TAB Binary",
-            toolAnnotations = readOnlyToolAnnotations("Read TAB Binary"),
+            name = "read_cursor",
+            description = "Read a mouse cursor (type AA5C3144): a Windows .cur file. The group is the bit depth the " +
+                "game loads it for (1, 4, 8 or 32) and the instance is the cursor ID. Returns the directory with " +
+                "each image's size, colour count, hotspot and bitmap header.",
+            inputSchema = readEntryInputSchema(),
+            title = "Read Cursor",
+            toolAnnotations = readOnlyToolAnnotations("Read Cursor"),
         ) { request ->
             handleTool(json) {
-                val result = adapter.readTabBinary(parseReadTabBinaryRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("compressed", result.compressed)
-                    put("size", result.size)
-                    put("formatHint", result.formatHint)
-                    putJsonArray("headerWords") {
-                        result.headerWords.forEach { add(JsonPrimitive(it)) }
-                    }
-                    putJsonArray("words") {
-                        result.words.forEach { add(JsonPrimitive(it)) }
-                    }
-                    putJsonArray("chunks") {
-                        result.chunks.forEach { chunk ->
-                            add(
-                                buildJsonObject {
-                                    put("offset", chunk.offset)
-                                    putJsonArray("words") {
-                                        chunk.words.forEach { add(JsonPrimitive(it)) }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("notes") {
-                        result.notes.forEach { add(JsonPrimitive(it)) }
-                    }
-                }
+                val result = adapter.readCursor(parseReadCursorRequest(request))
+                JsonObject(encodeResult(CursorModel.serializer(), result) + ("tgi" to tgiJson(result.tgi)))
             }
         }
         addTool(
@@ -1583,36 +1525,12 @@ private fun parseReadRawEntryRequest(request: CallToolRequest): ReadRawEntryRequ
 
 private fun parseReadKeyCfgRequest(request: CallToolRequest): ReadKeyCfgRequest {
     val (path, tgi) = parseReadEntryRequest(request)
-    return ReadKeyCfgRequest(
-        path = path,
-        tgi = tgi,
-        maxBytes = request.arguments.optionalIntInRange(
-            "maxBytes",
-            min = 1,
-            max = MAX_ENTRY_PREVIEW_BYTES,
-            default = DEFAULT_KEYCFG_MAX_BYTES,
-        ),
-    )
+    return ReadKeyCfgRequest(path = path, tgi = tgi)
 }
 
-private fun parseReadTabBinaryRequest(request: CallToolRequest): ReadTabBinaryRequest {
+private fun parseReadCursorRequest(request: CallToolRequest): ReadCursorRequest {
     val (path, tgi) = parseReadEntryRequest(request)
-    return ReadTabBinaryRequest(
-        path = path,
-        tgi = tgi,
-        maxBytes = request.arguments.optionalIntInRange(
-            "maxBytes",
-            min = 1,
-            max = MAX_ENTRY_PREVIEW_BYTES,
-            default = DEFAULT_TAB_MAX_BYTES,
-        ),
-        maxWords = request.arguments.optionalIntInRange(
-            "maxWords",
-            min = 1,
-            max = MAX_TAB_WORDS,
-            default = DEFAULT_TAB_MAX_WORDS,
-        ),
-    )
+    return ReadCursorRequest(path = path, tgi = tgi)
 }
 
 private fun parseWriteExemplarsRequest(request: CallToolRequest): WriteExemplarsRequest {
@@ -2512,7 +2430,7 @@ private fun decodeQfsInputSchema(): Tool.Input = Tool.Input(
     required = listOf("payloadBase64"),
 )
 
-private fun readKeyCfgInputSchema(): Tool.Input = Tool.Input(
+private fun readEntryInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("path") {
             put("type", "string")
@@ -2529,40 +2447,6 @@ private fun readKeyCfgInputSchema(): Tool.Input = Tool.Input(
         }
         putJsonObject("instance") {
             put("type", "string")
-        }
-        putJsonObject("maxBytes") {
-            put("type", "integer")
-            put("description", "Maximum bytes to inspect, 1-$MAX_ENTRY_PREVIEW_BYTES. Default: $DEFAULT_KEYCFG_MAX_BYTES.")
-        }
-    },
-    required = listOf("path"),
-)
-
-private fun readTabBinaryInputSchema(): Tool.Input = Tool.Input(
-    properties = buildJsonObject {
-        putJsonObject("path") {
-            put("type", "string")
-            put("description", "Filesystem path to one DBPF package file, not a Plugins folder.")
-        }
-        putJsonObject("tgi") {
-            put("type", "string")
-        }
-        putJsonObject("type") {
-            put("type", "string")
-        }
-        putJsonObject("group") {
-            put("type", "string")
-        }
-        putJsonObject("instance") {
-            put("type", "string")
-        }
-        putJsonObject("maxBytes") {
-            put("type", "integer")
-            put("description", "Maximum bytes to inspect, 1-$MAX_ENTRY_PREVIEW_BYTES. Default: $DEFAULT_TAB_MAX_BYTES.")
-        }
-        putJsonObject("maxWords") {
-            put("type", "integer")
-            put("description", "Maximum decoded 32-bit words to return, 1-$MAX_TAB_WORDS. Default: $DEFAULT_TAB_MAX_WORDS.")
         }
     },
     required = listOf("path"),
@@ -3012,7 +2896,7 @@ private fun writeRawEntriesInputSchema(): Tool.Input = Tool.Input(
             put(
                 "description",
                 "One or more entries to write verbatim, for any TGI. No format decoding/validation is applied; " +
-                    "use this for KEYCFG, TAB, RUL, EFFDIR, PNG, or any entry without a dedicated write tool.",
+                    "use this for KEYCFG, cursors, RUL, EFFDIR, PNG, or any entry without a dedicated write tool.",
             )
             putJsonObject("items") {
                 put("type", "object")

@@ -23,7 +23,7 @@ object SC4TypeIds {
     const val LUA: Long = 0xCA63E2A3L
     const val PNG: Long = 0x856DDBACL
     const val KEYCFG: Long = 0xA2E3D533L
-    const val TAB: Long = 0xAA5C3144L
+    const val CURSOR: Long = 0xAA5C3144L
     const val RUL: Long = 0x0A5BCF4BL
     const val EFFDIR: Long = 0xEA5118B0L
     const val FSH: Long = 0x7AB50E44L
@@ -38,7 +38,7 @@ private val knownTypeKinds = mapOf(
     SC4TypeIds.LUA to KnownEntryKind.LUA,
     SC4TypeIds.PNG to KnownEntryKind.PNG,
     SC4TypeIds.KEYCFG to KnownEntryKind.KEYCFG,
-    SC4TypeIds.TAB to KnownEntryKind.TAB,
+    SC4TypeIds.CURSOR to KnownEntryKind.CURSOR,
     SC4TypeIds.RUL to KnownEntryKind.RUL,
     SC4TypeIds.EFFDIR to KnownEntryKind.EFFDIR,
     SC4TypeIds.FSH to KnownEntryKind.FSH,
