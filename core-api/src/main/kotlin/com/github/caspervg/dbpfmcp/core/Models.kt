@@ -8,7 +8,10 @@ data class Tgi(
     val type: Long,
     val group: Long,
     val instance: Long,
-)
+) {
+    /** The form the tools accept, so a TGI in an error message can go straight back into a call. */
+    override fun toString(): String = "%08X-%08X-%08X".format(type, group, instance)
+}
 
 @Serializable
 enum class KnownEntryKind {
@@ -506,6 +509,146 @@ data class WriteExemplarsResult(
 )
 
 @Serializable
+data class PatchExemplarRequest(
+    val sourcePath: String,
+    val tgi: Tgi,
+    val outputPath: String,
+    /** TGI of the written entry. Default: the source TGI, which makes an override of the source. */
+    val outputTgi: Tgi? = null,
+    val set: List<ExemplarPropertyInput> = emptyList(),
+    val remove: List<Long> = emptyList(),
+    val compressed: Boolean = true,
+    val overwrite: Boolean = false,
+    val merge: Boolean = false,
+    val validateAgainstRegistry: Boolean = true,
+)
+
+@Serializable
+data class PropertyChange(
+    val id: Long,
+    val name: String?,
+    /** added, changed or removed */
+    val change: String,
+    val before: List<JsonElement>? = null,
+    val after: List<JsonElement>? = null,
+)
+
+@Serializable
+data class PatchExemplarResult(
+    val outputPath: String,
+    val outputTgi: Tgi,
+    val entryCount: Int,
+    val bytesWritten: Long,
+    val changes: List<PropertyChange>,
+    val unchangedPropertyCount: Int,
+    val warnings: List<String> = emptyList(),
+)
+
+// NAM network rules. Results are text in RUL notation, not one JSON field per value, because the
+// files are large (the NAM controller's RUL2 has close to a million lines).
+
+/** [path] is a DBPF package (then [tgi], default the standard RUL entry) or a loose RUL text file. */
+@Serializable
+data class ReadRul0Request(
+    val path: String,
+    val tgi: Tgi? = null,
+    val ids: List<Long>,
+)
+
+@Serializable
+data class ReadRul0Result(
+    val path: String,
+    val tgi: String? = null,
+    val pieceCount: Int,
+    /** Each piece after CopyFrom, Rotate, Transpose and Translate, in RUL0 notation. */
+    val pieces: List<List<String>>,
+    val notFound: List<String> = emptyList(),
+    /** Section IDs that occur more than once ("0x... at lines a, b"). The game uses the first. */
+    val duplicateSectionCount: Int,
+    val duplicateSections: List<String> = emptyList(),
+)
+
+@Serializable
+data class ReadRulLinesRequest(
+    val path: String,
+    val tgi: Tgi? = null,
+    /** Only lines that use this tile ID. */
+    val tileId: Long? = null,
+    /** RUL1 only: only sections whose name contains this text, for example "RoadRail". */
+    val section: String? = null,
+    val offset: Int = 0,
+    val limit: Int = 50,
+)
+
+@Serializable
+data class ReadRulLinesResult(
+    val path: String,
+    val tgi: String? = null,
+    val ruleCount: Int,
+    val totalMatches: Int,
+    val offset: Int,
+    val limit: Int,
+    /** "L<line> [<section or NAM source file>] <line as written>" */
+    val lines: List<String>,
+    val malformedLineCount: Int = 0,
+    val malformedLines: List<String> = emptyList(),
+)
+
+@Serializable
+data class CheckRul2Request(
+    val path: String,
+    val tgi: Tgi? = null,
+    /** Also list pairs whose lines all give the same result. */
+    val includeSameResult: Boolean = false,
+    val offset: Int = 0,
+    val limit: Int = 20,
+)
+
+@Serializable
+data class CheckRul2Result(
+    val path: String,
+    val tgi: String? = null,
+    val ruleCount: Int,
+    /** Pairs with more than one line and different results. */
+    val conflictCount: Int,
+    /** Pairs with more than one line and the same result. */
+    val sameResultCount: Int,
+    val offset: Int,
+    val limit: Int,
+    /** Each group: a header line, then the lines for that pair. */
+    val groups: List<List<String>>,
+    val malformedLineCount: Int,
+    val malformedLines: List<String> = emptyList(),
+    val note: String,
+)
+
+@Serializable
+data class SearchRulRequest(
+    val id: Long,
+    /** One DBPF package or RUL text file. Give this or rootPath. */
+    val path: String? = null,
+    /** An indexed Plugins folder: every RUL0, RUL1 and RUL2 entry in it is searched. */
+    val rootPath: String? = null,
+    val limitPerSource: Int = 20,
+)
+
+@Serializable
+data class RulSearchHits(
+    val path: String,
+    val tgi: String? = null,
+    val kind: String,
+    val totalMatches: Int,
+    val lines: List<String>,
+)
+
+@Serializable
+data class SearchRulResult(
+    val id: String,
+    val sources: List<RulSearchHits>,
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
 data class LTextWriteEntry(
     val tgi: Tgi,
     val text: String,
@@ -948,6 +1091,18 @@ interface DbpfService {
     fun readRawEntry(request: ReadRawEntryRequest): RawEntryModel
 
     fun writeExemplars(request: WriteExemplarsRequest): WriteExemplarsResult
+
+    fun patchExemplar(request: PatchExemplarRequest): PatchExemplarResult
+
+    fun readRul0(request: ReadRul0Request): ReadRul0Result
+
+    fun readRul1(request: ReadRulLinesRequest): ReadRulLinesResult
+
+    fun readRul2(request: ReadRulLinesRequest): ReadRulLinesResult
+
+    fun checkRul2(request: CheckRul2Request): CheckRul2Result
+
+    fun searchRul(request: SearchRulRequest): SearchRulResult
 
     fun writeLText(request: WriteLTextRequest): WriteLTextResult
 
