@@ -67,7 +67,7 @@ class PackageFolderIntegrationTest {
         val exemplarFile = folder.resolve("Exemplar/A_B_ C_ (0xA9C2C209-0x97D76F6E).txt")
         val exemplarText = Files.readString(exemplarFile)
         assertTrue(exemplarText.startsWith("EQZT1###"), exemplarText)
-        assertTrue(exemplarText.contains("ParentCohort=Key:{0x05342861,0xF0000000,0x00000001}"), exemplarText)
+        assertTrue(exemplarText.contains("ParentCohort=Key:{0xF0000000,0x00000001,0x05342861}"), exemplarText)
         assertTrue(exemplarText.contains("=Sint32:0:{0xFFFFFFF6}"), exemplarText)
         val exemplarTgiFile = exemplarFile.resolveSibling(exemplarFile.fileName.toString() + ".TGI")
         assertEquals("6534284A\nA9C2C209\n97D76F6E\n", Files.readString(exemplarTgiFile))

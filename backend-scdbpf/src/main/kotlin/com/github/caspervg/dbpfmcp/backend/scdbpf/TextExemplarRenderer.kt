@@ -17,12 +17,13 @@ internal object TextExemplarRenderer {
     fun render(exemplar: Exemplar): String = buildString {
         append(if (exemplar.isCohort()) "CQZT1###" else "EQZT1###")
         append(CRLF)
+        // The text form is group, instance, type, as in the game and scdbpf 0.2.2+. Binary is type, group, instance.
         append("ParentCohort=Key:{")
-        append(formatHex32(exemplar.parent().tid()))
-        append(',')
         append(formatHex32(exemplar.parent().gid()))
         append(',')
         append(formatHex32(exemplar.parent().iid()))
+        append(',')
+        append(formatHex32(exemplar.parent().tid()))
         append('}')
         append(CRLF)
         append("PropCount=")
