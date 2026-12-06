@@ -41,6 +41,8 @@ import com.github.caspervg.dbpfmcp.core.SummarizePackageRequest
 import com.github.caspervg.dbpfmcp.core.Tgi
 import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
 import com.github.caspervg.dbpfmcp.core.WriteLuaEntryResult
+import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
+import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsRequest
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsResult
 import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
@@ -85,6 +87,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -776,6 +779,19 @@ fun main(): Unit = runBlocking {
             }
         }
         addTool(
+            name = "patch_exemplar",
+            description = "Copy an existing exemplar or cohort with some properties set, added or removed. " +
+                "All other properties and the parent cohort stay the same. Use it for override packages. " +
+                "Returns the changed properties with their old and new values.",
+            inputSchema = patchExemplarInputSchema(),
+            title = "Patch Exemplar",
+            toolAnnotations = writeToolAnnotations("Patch Exemplar"),
+        ) { request ->
+            handleTool(json) {
+                patchExemplarResultJson(adapter.patchExemplar(parsePatchExemplarRequest(request)))
+            }
+        }
+        addTool(
             name = "write_ltext",
             description = "Create a new DBPF package containing one or more LTEXT (localizable text) entries",
             inputSchema = writeLTextInputSchema(),
@@ -1323,6 +1339,22 @@ private fun parseWriteExemplarsRequest(request: CallToolRequest): WriteExemplars
     )
 }
 
+private fun parsePatchExemplarRequest(request: CallToolRequest): PatchExemplarRequest {
+    val args = request.arguments
+    return PatchExemplarRequest(
+        sourcePath = args.requiredString("sourcePath"),
+        tgi = parseTgi(args.requiredString("tgi")),
+        outputPath = args.requiredString("outputPath"),
+        outputTgi = args.optionalString("outputTgi")?.let(::parseTgi),
+        set = args["set"]?.jsonArray?.map { parseExemplarPropertyInput(it.jsonObject) } ?: emptyList(),
+        remove = args["remove"]?.jsonArray?.map { parseHexId(it.jsonPrimitive.content, "remove") } ?: emptyList(),
+        compressed = args.optionalBoolean("compressed") ?: true,
+        overwrite = args.optionalBoolean("overwrite") ?: false,
+        merge = args.optionalBoolean("merge") ?: false,
+        validateAgainstRegistry = args.optionalBoolean("validateAgainstRegistry") ?: true,
+    )
+}
+
 private fun parseExemplarWriteEntry(obj: JsonObject): ExemplarWriteEntry =
     ExemplarWriteEntry(
         tgi = parseTgi(obj.requiredString("tgi")),
@@ -1569,6 +1601,28 @@ private fun textEntryJson(text: com.github.caspervg.dbpfmcp.core.TextEntryModel)
     put("format", text.format)
     put("propertyCount", text.propertyCount?.let(::JsonPrimitive) ?: JsonNull)
     put("text", text.text)
+}
+
+private fun patchExemplarResultJson(result: PatchExemplarResult): JsonObject = buildJsonObject {
+    put("outputPath", result.outputPath)
+    put("outputTgi", tgiJson(result.outputTgi))
+    put("entryCount", result.entryCount)
+    put("bytesWritten", result.bytesWritten)
+    putJsonArray("changes") {
+        result.changes.forEach { change ->
+            addJsonObject {
+                put("id", formatHex32(change.id))
+                change.name?.let { put("name", it) }
+                put("change", change.change)
+                change.before?.let { values -> putJsonArray("before") { values.forEach(::add) } }
+                change.after?.let { values -> putJsonArray("after") { values.forEach(::add) } }
+            }
+        }
+    }
+    put("unchangedPropertyCount", result.unchangedPropertyCount)
+    putJsonArray("warnings") {
+        result.warnings.forEach { add(JsonPrimitive(it)) }
+    }
 }
 
 private fun writeExemplarsResultJson(result: WriteExemplarsResult): JsonObject = buildJsonObject {
@@ -2145,6 +2199,69 @@ private fun writeExemplarsInputSchema(): Tool.Input = Tool.Input(
         }
     },
     required = listOf("outputPath", "entries"),
+)
+
+private fun patchExemplarInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("sourcePath") {
+            put("type", "string")
+            put("description", "DBPF package that holds the exemplar to copy.")
+        }
+        putJsonObject("tgi") {
+            put("type", "string")
+            put("description", "TGI of the source exemplar or cohort, for example 6534284A-00000000-12345678.")
+        }
+        putJsonObject("outputPath") {
+            put("type", "string")
+            put("description", "DBPF package to write. Use merge=true to add the entry to an existing package.")
+        }
+        putJsonObject("outputTgi") {
+            put("type", "string")
+            put("description", "TGI of the written entry. Default: the source TGI, so the result overrides the source when it loads later.")
+        }
+        putJsonObject("set") {
+            put("type", "array")
+            put(
+                "description",
+                "Properties to change or add: {id, type?, values}, as in write_exemplars. When type is omitted, " +
+                    "a changed property keeps its current type, and a new one takes the type from the property registry.",
+            )
+            putJsonObject("items") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putJsonObject("id") { put("type", "string") }
+                    putJsonObject("type") { put("type", "string") }
+                    putJsonObject("values") { put("type", "array") }
+                }
+                putJsonArray("required") {
+                    add(JsonPrimitive("id"))
+                    add(JsonPrimitive("values"))
+                }
+            }
+        }
+        putJsonObject("remove") {
+            put("type", "array")
+            put("description", "Property IDs to remove, as hexadecimal strings, for example 0x8A2602B8.")
+            putJsonObject("items") { put("type", "string") }
+        }
+        putJsonObject("overwrite") {
+            put("type", "boolean")
+            put("description", "Replace an existing file at outputPath. Ignored if merge=true. Default: false.")
+        }
+        putJsonObject("merge") {
+            put("type", "boolean")
+            put("description", "Keep the other entries of an existing outputPath and replace or add only this entry. Default: false.")
+        }
+        putJsonObject("compressed") {
+            put("type", "boolean")
+            put("description", "Store the entry QFS-compressed. Default: true.")
+        }
+        putJsonObject("validateAgainstRegistry") {
+            put("type", "boolean")
+            put("description", "Add warnings when a set property's type differs from the property registry. Default: true.")
+        }
+    },
+    required = listOf("sourcePath", "tgi", "outputPath"),
 )
 
 private fun writeLTextInputSchema(): Tool.Input = Tool.Input(

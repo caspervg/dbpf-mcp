@@ -82,6 +82,9 @@ import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
 import com.github.caspervg.dbpfmcp.core.WriteLuaEntryResult
 import com.github.caspervg.dbpfmcp.core.ExemplarPropertyInput
 import com.github.caspervg.dbpfmcp.core.ExemplarWriteEntry
+import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
+import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
+import com.github.caspervg.dbpfmcp.core.PropertyChange
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsRequest
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsResult
 import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
@@ -949,6 +952,81 @@ class ScdbpfAdapter : DbpfService {
             outputPath = outputFile.absolutePath,
             entryCount = entryCount,
             bytesWritten = outputFile.length(),
+            warnings = warnings,
+        )
+    }
+
+    override fun patchExemplar(request: PatchExemplarRequest): PatchExemplarResult {
+        if (request.set.isEmpty() && request.remove.isEmpty()) {
+            throw InputError("Give at least one property in set or remove")
+        }
+        val setIds = request.set.map { it.id }
+        setIds.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.firstOrNull()?.let {
+            throw InputError("Property ${formatHex32(it)} is in set more than once")
+        }
+        request.remove.firstOrNull { it in setIds }?.let {
+            throw InputError("Property ${formatHex32(it)} is in both set and remove")
+        }
+
+        val source = findEntry(readPackage(request.sourcePath), request.tgi)
+        val type = tgiToDomain(source.tgi()).type
+        if (type != SC4TypeIds.EXEMPLAR && type != SC4TypeIds.COHORT) {
+            throw InputError("Entry ${request.tgi} is not an exemplar or a cohort")
+        }
+        val exemplar = try {
+            decodeExemplarEntry(source).content()
+        } catch (exception: Exception) {
+            throw DecodeError("Failed to decode exemplar ${request.tgi}", exception)
+        }
+
+        val outputTgi = request.outputTgi ?: request.tgi
+        val warnings = mutableListOf<String>()
+        val changes = mutableListOf<PropertyChange>()
+        val existing = scalaMapEntries(exemplar.properties()).associate { (id, list) -> id.toLong() to list }
+        val removeIds = request.remove.toSet()
+        removeIds.filter { it !in existing }.forEach {
+            warnings += "Property ${formatHex32(it)} is not in the source exemplar, so there is nothing to remove."
+        }
+        val newProperties = existing.filterKeys { it !in removeIds }.toMutableMap()
+        existing.filterKeys { it in removeIds }.forEach { (id, list) ->
+            changes += PropertyChange(id, propertyName(id), "removed", before = propertyValues(list))
+        }
+        request.set.forEach { property ->
+            val old = existing[property.id]
+            // Keep the type of the property being replaced, unless the caller gives one.
+            val input = if (property.type == null && old != null) {
+                property.copy(type = canonicalPropertyType(old.valueType().toString()))
+            } else {
+                property
+            }
+            val list = buildPropertyList(outputTgi, input, request.validateAgainstRegistry, warnings)
+            newProperties[property.id] = list
+            changes += PropertyChange(
+                id = property.id,
+                name = propertyName(property.id),
+                change = if (old == null) "added" else "changed",
+                before = old?.let(::propertyValues),
+                after = propertyValues(list),
+            )
+        }
+
+        val scalaProps = CollectionConverters.asScala(
+            newProperties.map { (id, list) -> Tuple2(UInt(id.toInt()), list) },
+        ) as IterableOnce<Tuple2<UInt, DbpfProperty.PropertyList<*>>>
+        val patched = ScExemplarObject.`MODULE$`.apply(exemplar.parent(), exemplar.isCohort(), scalaProps)
+        val (outputFile, entryCount) = writeDbpfPackage(
+            outputPath = request.outputPath,
+            overwrite = request.overwrite,
+            merge = request.merge,
+            newEntries = listOf(BufferedEntry.apply(domainToScTgi(outputTgi), patched, request.compressed)),
+        )
+        return PatchExemplarResult(
+            outputPath = outputFile.absolutePath,
+            outputTgi = outputTgi,
+            entryCount = entryCount,
+            bytesWritten = outputFile.length(),
+            changes = changes.sortedBy { it.id },
+            unchangedPropertyCount = newProperties.size - changes.count { it.change != "removed" },
             warnings = warnings,
         )
     }

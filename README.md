@@ -22,6 +22,7 @@ The server currently uses the `backend-scdbpf` adapter and runs over MCP stdio.
 ### Write
 
 - `write_exemplars`: create a DBPF package with new exemplar/cohort entries and caller-specified properties (Uint8/16/32, Sint32/64, Float32, Bool, String, and Tgi resource-key triplets). Property type can be inferred from the bundled SC4 property registry or declared explicitly (an explicit type always overrides the registry, so custom/modded properties are supported). Optional non-fatal `warnings` surface inferred/mismatched types.
+- `patch_exemplar`: copy an existing exemplar or cohort with some properties set, added or removed, and write it as an override. Other properties and the parent cohort stay the same. A changed property keeps its type unless you give one. Returns each change with its old and new values.
 - `write_ltext`: create a DBPF package with new LTEXT (localizable text) entries.
 - `write_lua_entry`: create a package with one text Lua entry, or explicitly patch an existing package with `merge: true`.
 - `write_fsh`: create a DBPF package with new FSH texture entries encoded from PNG images. Supports Dxt1, Dxt3, A8R8G8B8, A0R8G8B8, A1R5G5B5, A0R5G6B5, A4R4G4B4, multiple elements per entry, and caller-supplied mip chains. Dxt5 encoding is not supported by the bundled scdbpf version (decoding Dxt5 via `read_fsh`/`export_fsh_png` is unaffected).
@@ -117,7 +118,7 @@ Typical workflow:
 3. Use `inspect_package`, `summarize_package`, or `list_entries` on a specific `.dat`, `.SC4Lot`, `.SC4Model`, or `.SC4Desc` file.
 4. Use focused readers such as `read_exemplar`, `read_cohort`, `read_sc4paths`, `read_fsh`, `read_s3d`, `read_ltext`, or `read_lua`.
 5. Use export tools such as `export_exemplar_text`, `export_cohort_text`, `export_sc4paths_text`, `export_sc4paths_json`, `export_lua_text`, or `export_fsh_png` when you want files written to disk.
-6. Use write tools such as `write_exemplars`, `write_ltext`, `write_lua_entry`, `write_fsh`, or `write_raw_entries` to create or update a `.dat`.
+6. Use write tools such as `write_exemplars`, `patch_exemplar`, `write_ltext`, `write_lua_entry`, `write_fsh`, or `write_raw_entries` to create or update a `.dat`.
 7. Use `read_ini` / `write_ini` for Network INI text stored directly in DBPF entries.
 
 TGI arguments can be supplied either as one string:

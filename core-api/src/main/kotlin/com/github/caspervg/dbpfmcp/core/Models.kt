@@ -509,6 +509,42 @@ data class WriteExemplarsResult(
 )
 
 @Serializable
+data class PatchExemplarRequest(
+    val sourcePath: String,
+    val tgi: Tgi,
+    val outputPath: String,
+    /** TGI of the written entry. Default: the source TGI, which makes an override of the source. */
+    val outputTgi: Tgi? = null,
+    val set: List<ExemplarPropertyInput> = emptyList(),
+    val remove: List<Long> = emptyList(),
+    val compressed: Boolean = true,
+    val overwrite: Boolean = false,
+    val merge: Boolean = false,
+    val validateAgainstRegistry: Boolean = true,
+)
+
+@Serializable
+data class PropertyChange(
+    val id: Long,
+    val name: String?,
+    /** added, changed or removed */
+    val change: String,
+    val before: List<JsonElement>? = null,
+    val after: List<JsonElement>? = null,
+)
+
+@Serializable
+data class PatchExemplarResult(
+    val outputPath: String,
+    val outputTgi: Tgi,
+    val entryCount: Int,
+    val bytesWritten: Long,
+    val changes: List<PropertyChange>,
+    val unchangedPropertyCount: Int,
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
 data class LTextWriteEntry(
     val tgi: Tgi,
     val text: String,
@@ -949,6 +985,8 @@ interface DbpfService {
     fun readRawEntry(request: ReadRawEntryRequest): RawEntryModel
 
     fun writeExemplars(request: WriteExemplarsRequest): WriteExemplarsResult
+
+    fun patchExemplar(request: PatchExemplarRequest): PatchExemplarResult
 
     fun writeLText(request: WriteLTextRequest): WriteLTextResult
 
