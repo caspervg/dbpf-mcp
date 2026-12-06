@@ -800,6 +800,43 @@ data class WriteRawEntriesResult(
 )
 
 @Serializable
+data class ExportPackageToFolderRequest(
+    val path: String,
+    val outputDir: String,
+    val overwrite: Boolean = false,
+)
+
+@Serializable
+data class ExportPackageToFolderResult(
+    val outputDir: String,
+    val entryCount: Int,
+    val textExemplarCount: Int,
+    val ltextCount: Int,
+    val rawCount: Int,
+    val folders: Map<String, Int>,
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
+data class BuildPackageFromFolderRequest(
+    val folder: String,
+    val outputPath: String,
+    val compressed: Boolean = true,
+    val overwrite: Boolean = false,
+)
+
+@Serializable
+data class BuildPackageFromFolderResult(
+    val outputPath: String,
+    val entryCount: Int,
+    val bytesWritten: Long,
+    val exemplarCount: Int,
+    val ltextCount: Int,
+    val rawCount: Int,
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
 data class ReadKeyCfgRequest(
     val path: String,
     val tgi: Tgi,
@@ -1166,4 +1203,8 @@ interface DbpfService {
     fun writeIni(request: WriteIniRequest): WriteIniResult
 
     fun writeRawEntries(request: WriteRawEntriesRequest): WriteRawEntriesResult
+
+    fun exportPackageToFolder(request: ExportPackageToFolderRequest): ExportPackageToFolderResult
+
+    fun buildPackageFromFolder(request: BuildPackageFromFolderRequest): BuildPackageFromFolderResult
 }

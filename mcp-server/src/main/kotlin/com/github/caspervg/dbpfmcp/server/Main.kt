@@ -90,6 +90,10 @@ import com.github.caspervg.dbpfmcp.core.WriteIniResult
 import com.github.caspervg.dbpfmcp.core.RawWriteEntry
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesRequest
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesResult
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderRequest
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderResult
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderRequest
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderResult
 import com.github.caspervg.dbpfmcp.semantics.formatHex32
 import com.github.caspervg.dbpfmcp.semantics.parseHexId
 import com.github.caspervg.dbpfmcp.semantics.parseTgi
@@ -963,6 +967,35 @@ fun main(): Unit = runBlocking {
             toolAnnotations = readOnlyToolAnnotations("Search RUL"),
         ) { request ->
             handleTool(json) { encodeResult(SearchRulResult.serializer(), adapter.searchRul(parseSearchRulRequest(request))) }
+        }
+        addTool(
+            name = "export_package_to_folder",
+            description = "Write every entry of a DBPF package to a folder in the Reader layout, for git: " +
+                "<Folder>/<Name> (0xGGGGGGGG-0xIIIIIIII).<ext> plus a <file>.TGI file with three hex lines. " +
+                "Exemplars and cohorts become text exemplars, LTEXT becomes UTF-8 text, text entries (Lua, SC4PATHS, " +
+                "RUL, INI, ...) keep their bytes with a text extension, and binary entries stay raw. " +
+                "build_package_from_folder makes the package again.",
+            inputSchema = exportPackageToFolderInputSchema(),
+            title = "Export Package To Folder",
+            toolAnnotations = writeToolAnnotations("Export Package To Folder"),
+        ) { request ->
+            handleTool(json) {
+                exportPackageToFolderResultJson(adapter.exportPackageToFolder(parseExportPackageToFolderRequest(request)))
+            }
+        }
+        addTool(
+            name = "build_package_from_folder",
+            description = "Build a DBPF package from a folder in the Reader layout (as export_package_to_folder writes " +
+                "it, or the CAM repo). Every <file>.TGI gives one entry. Text exemplars (EQZT/CQZT) become binary " +
+                "exemplars, LTEXT .txt files become LTEXT entries, other files are copied unchanged. " +
+                "Entries are sorted by TGI, so the same folder gives the same bytes.",
+            inputSchema = buildPackageFromFolderInputSchema(),
+            title = "Build Package From Folder",
+            toolAnnotations = writeToolAnnotations("Build Package From Folder"),
+        ) { request ->
+            handleTool(json) {
+                buildPackageFromFolderResultJson(adapter.buildPackageFromFolder(parseBuildPackageFromFolderRequest(request)))
+            }
         }
         addTool(
             name = "read_ini",
@@ -2089,6 +2122,51 @@ private fun writeRawEntriesResultJson(result: WriteRawEntriesResult): JsonObject
     put("bytesWritten", result.bytesWritten)
 }
 
+private fun parseExportPackageToFolderRequest(request: CallToolRequest): ExportPackageToFolderRequest {
+    val args = request.arguments
+    return ExportPackageToFolderRequest(
+        path = args.requiredString("path"),
+        outputDir = args.requiredString("outputDir"),
+        overwrite = args.optionalBoolean("overwrite") ?: false,
+    )
+}
+
+private fun parseBuildPackageFromFolderRequest(request: CallToolRequest): BuildPackageFromFolderRequest {
+    val args = request.arguments
+    return BuildPackageFromFolderRequest(
+        folder = args.requiredString("folder"),
+        outputPath = args.requiredString("outputPath"),
+        compressed = args.optionalBoolean("compressed") ?: true,
+        overwrite = args.optionalBoolean("overwrite") ?: false,
+    )
+}
+
+private fun exportPackageToFolderResultJson(result: ExportPackageToFolderResult): JsonObject = buildJsonObject {
+    put("outputDir", result.outputDir)
+    put("entryCount", result.entryCount)
+    put("textExemplarCount", result.textExemplarCount)
+    put("ltextCount", result.ltextCount)
+    put("rawCount", result.rawCount)
+    putJsonObject("folders") {
+        result.folders.forEach { (folder, count) -> put(folder, count) }
+    }
+    putJsonArray("warnings") {
+        result.warnings.forEach { add(JsonPrimitive(it)) }
+    }
+}
+
+private fun buildPackageFromFolderResultJson(result: BuildPackageFromFolderResult): JsonObject = buildJsonObject {
+    put("outputPath", result.outputPath)
+    put("entryCount", result.entryCount)
+    put("bytesWritten", result.bytesWritten)
+    put("exemplarCount", result.exemplarCount)
+    put("ltextCount", result.ltextCount)
+    put("rawCount", result.rawCount)
+    putJsonArray("warnings") {
+        result.warnings.forEach { add(JsonPrimitive(it)) }
+    }
+}
+
 private fun readIniResultJson(result: ReadIniResult): JsonObject = buildJsonObject {
     put("path", result.path)
     put("tgi", tgiJson(result.tgi))
@@ -2861,6 +2939,50 @@ private fun writeFshInputSchema(): Tool.Input = Tool.Input(
         }
     },
     required = listOf("outputPath", "entries"),
+)
+
+private fun exportPackageToFolderInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("path") {
+            put("type", "string")
+            put("description", "Filesystem path to the DBPF package to export.")
+        }
+        putJsonObject("outputDir") {
+            put("type", "string")
+            put("description", "Folder to write the entries to. It must be empty or not exist, unless overwrite=true.")
+        }
+        putJsonObject("overwrite") {
+            put("type", "boolean")
+            put(
+                "description",
+                "Write into a folder that is not empty. Files with the same names are replaced. Other files stay, " +
+                    "and the result warns about entries that are in the folder but not in the package. Default: false.",
+            )
+        }
+    },
+    required = listOf("path", "outputDir"),
+)
+
+private fun buildPackageFromFolderInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("folder") {
+            put("type", "string")
+            put("description", "Folder to read. All subfolders are searched for <file>.TGI files.")
+        }
+        putJsonObject("outputPath") {
+            put("type", "string")
+            put("description", "Filesystem path where the new DBPF package will be written.")
+        }
+        putJsonObject("compressed") {
+            put("type", "boolean")
+            put("description", "Store entries QFS-compressed. Default: true.")
+        }
+        putJsonObject("overwrite") {
+            put("type", "boolean")
+            put("description", "Allow replacing an existing file at outputPath. Default: false.")
+        }
+    },
+    required = listOf("folder", "outputPath"),
 )
 
 private fun writeRawEntriesInputSchema(): Tool.Input = Tool.Input(
