@@ -1117,6 +1117,14 @@ interface DbpfService {
 
     fun transformS3d(request: TransformS3dRequest): TransformS3dResult
 
+    fun buildS3d(request: BuildS3dRequest): WriteS3dResult
+
+    fun editS3d(request: EditS3dRequest): WriteS3dResult
+
+    fun renderS3dPng(request: RenderS3dRequest): RenderS3dResult
+
+    fun exportS3dObj(request: ExportS3dObjRequest): ExportS3dObjResult
+
     fun readFsh(request: ReadFshRequest): FshModel
 
     fun readImageEntry(request: ReadImageEntryRequest): ImageEntryModel

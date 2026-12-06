@@ -1,5 +1,20 @@
 package com.github.caspervg.dbpfmcp.server
 
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.double
+import com.github.caspervg.dbpfmcp.core.BuildS3dRequest
+import com.github.caspervg.dbpfmcp.core.EditS3dRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dResult
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjRequest
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjResult
+import com.github.caspervg.dbpfmcp.core.WriteS3dResult
+import com.github.caspervg.dbpfmcp.core.S3dVariants
+import com.github.caspervg.dbpfmcp.core.S3dOutputOptions
+import com.github.caspervg.dbpfmcp.core.S3dModelSpec
+import com.github.caspervg.dbpfmcp.core.S3dPropExemplarSpec
+import com.github.caspervg.dbpfmcp.core.S3dEditOp
+import com.github.caspervg.dbpfmcp.core.S3dSceneModel
 import com.github.caspervg.dbpfmcp.backend.scdbpf.ScdbpfAdapter
 import com.github.caspervg.dbpfmcp.core.DecodeQfsRequest
 import com.github.caspervg.dbpfmcp.core.DecodePropertyValueRequest
@@ -608,6 +623,42 @@ fun main(): Unit = runBlocking {
             handleTool(json) {
                 transformS3dResultJson(adapter.transformS3d(parseTransformS3dRequest(request)))
             }
+        }
+        addTool(
+            name = "build_s3d",
+            description = "Build an S3D model from a mesh spec in one call: parts (box, cylinder, prism, quad, raw triangles, OBJ files), transforms, texture or plain-colour materials, keyframe animation, and optionally the five zooms or the full RKT1 zoom x rotation family, the FSH textures (from PNG files or a generated colour atlas) and a prop exemplar. Written entries are read back to check them.",
+            inputSchema = buildS3dInputSchema(),
+            title = "Build S3D",
+            toolAnnotations = writeToolAnnotations("Build S3D"),
+        ) { request ->
+            handleTool(json) { writeS3dResultJson(adapter.buildS3d(parseBuildS3dRequest(request))) }
+        }
+        addTool(
+            name = "edit_s3d",
+            description = "Edit an existing S3D model with an ordered list of operations (transform with mirroring, align, UV changes, clip at planes, remove/keep meshes, remap textures, change materials, merge other models, flip winding, double-sided) and write one entry, the five zooms or the RKT1 family. Can edit all five zoom models, or all 20 entries of a BAT family, in one call.",
+            inputSchema = editS3dInputSchema(),
+            title = "Edit S3D",
+            toolAnnotations = writeToolAnnotations("Edit S3D"),
+        ) { request ->
+            handleTool(json) { writeS3dResultJson(adapter.editS3d(parseEditS3dRequest(request))) }
+        }
+        addTool(
+            name = "render_s3d_png",
+            description = "Render one or more S3D models with their FSH textures to a PNG with the game camera (zoom 1-5, rotation 0-3) or a free camera. Modes: textured, shaded (untextured, lit by face direction), wireframe; optional edge overlay and night view with night-light textures. Sheets show all rotations, all zooms or both in one image. RKT1 families draw the entry the game uses for each view.",
+            inputSchema = renderS3dInputSchema(),
+            title = "Render S3D to PNG",
+            toolAnnotations = writeToolAnnotations("Render S3D to PNG"),
+        ) { request ->
+            handleTool(json) { renderS3dResultJson(adapter.renderS3dPng(parseRenderS3dRequest(request))) }
+        }
+        addTool(
+            name = "export_s3d_obj",
+            description = "Export one frame of an S3D model as Wavefront OBJ with an MTL file and its textures as PNG files, for Blender and other 3D tools. build_s3d imports OBJ files back.",
+            inputSchema = exportS3dObjInputSchema(),
+            title = "Export S3D to OBJ",
+            toolAnnotations = writeToolAnnotations("Export S3D to OBJ"),
+        ) { request ->
+            handleTool(json) { exportS3dObjResultJson(adapter.exportS3dObj(parseExportS3dObjRequest(request))) }
         }
         addTool(
             name = "read_s3d",
@@ -2937,3 +2988,319 @@ private fun decodePropertyValueInputSchema(): Tool.Input = Tool.Input(
     },
     required = listOf("id", "values"),
 )
+
+// ---------------------------------------------------------------- S3D tools
+
+/** Nested S3D specs are decoded with kotlinx serialization; unknown keys are errors, so typos do not pass silently. */
+private val s3dSpecJson = Json { ignoreUnknownKeys = false }
+
+private fun <T> decodeS3dSpec(serializer: kotlinx.serialization.KSerializer<T>, element: JsonElement, name: String): T = try {
+    s3dSpecJson.decodeFromJsonElement(serializer, element)
+} catch (exception: kotlinx.serialization.SerializationException) {
+    throw InputError("$name: ${exception.message}")
+} catch (exception: IllegalArgumentException) {
+    throw InputError("$name: ${exception.message}")
+}
+
+/** An inline JSON value, or the JSON file named by [pathName] (whose directory is returned for relative paths). */
+private fun JsonObject.inlineOrFile(name: String, pathName: String): Pair<JsonElement, String?> {
+    val inline = this[name]?.takeIf { it !is JsonNull }
+    val path = optionalString(pathName)
+    if ((inline == null) == (path == null)) throw InputError("Give exactly one of $name and $pathName")
+    if (inline != null) return inline to null
+    val file = java.nio.file.Path.of(path!!).toAbsolutePath().normalize()
+    if (!java.nio.file.Files.isRegularFile(file)) throw InputError("$pathName does not exist: $file")
+    val element = try {
+        Json.parseToJsonElement(java.nio.file.Files.readString(file))
+    } catch (exception: kotlinx.serialization.SerializationException) {
+        throw InputError("$pathName is not valid JSON: ${exception.message}")
+    }
+    return element to file.parent?.toString()
+}
+
+private fun parseS3dVariants(text: String?, name: String = "variants"): S3dVariants = when (text ?: "single") {
+    "single" -> S3dVariants.SINGLE
+    "zooms" -> S3dVariants.ZOOMS
+    "rkt1" -> S3dVariants.RKT1
+    else -> throw InputError("$name must be single, zooms or rkt1")
+}
+
+private fun JsonObject.optionalNumber(name: String): Double? = this[name]?.let {
+    it.jsonPrimitive.doubleOrNull ?: throw InputError("$name must be a number")
+}
+
+private fun JsonObject.optionalStringList(name: String): List<String> =
+    this[name]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+
+private fun parseS3dOutput(args: JsonObject, tgi: Tgi): S3dOutputOptions = S3dOutputOptions(
+    outputPath = args.requiredString("outputPath"),
+    tgi = tgi,
+    variants = parseS3dVariants(args.optionalString("variants")),
+    compressed = args.optionalBoolean("compressed") ?: true,
+    overwrite = args.optionalBoolean("overwrite") ?: false,
+    merge = args.optionalBoolean("merge") ?: false,
+)
+
+private fun parseBuildS3dRequest(request: CallToolRequest): BuildS3dRequest {
+    val args = request.arguments
+    val (model, baseDirectory) = args.inlineOrFile("model", "modelPath")
+    return BuildS3dRequest(
+        output = parseS3dOutput(args, parseTgi(args.requiredString("tgi"))),
+        model = decodeS3dSpec(S3dModelSpec.serializer(), model, "model"),
+        baseDirectory = baseDirectory,
+        atlasTexture = args.optionalString("atlasTexture")?.let { parseHexId(it, "atlasTexture") },
+        textureGroup = args.optionalString("textureGroup")?.let { parseHexId(it, "textureGroup") },
+        exemplar = args["exemplar"]?.takeIf { it !is JsonNull }?.let { decodeS3dSpec(S3dPropExemplarSpec.serializer(), it, "exemplar") },
+    )
+}
+
+private fun parseEditS3dRequest(request: CallToolRequest): EditS3dRequest {
+    val args = request.arguments
+    val (path, tgi) = parseReadEntryRequest(request)
+    val (ops, _) = args.inlineOrFile("ops", "opsPath")
+    return EditS3dRequest(
+        path = path,
+        tgi = tgi,
+        sourceVariants = parseS3dVariants(args.optionalString("sourceVariants"), "sourceVariants"),
+        ops = decodeS3dSpec(kotlinx.serialization.builtins.ListSerializer(S3dEditOp.serializer()), ops, "ops"),
+        output = parseS3dOutput(args, args.optionalString("outputTgi")?.let(::parseTgi) ?: tgi),
+    )
+}
+
+private fun parseRenderS3dRequest(request: CallToolRequest): RenderS3dRequest {
+    val args = request.arguments
+    val defaultPath = args.optionalString("path")
+    val models = args["models"]?.takeIf { it !is JsonNull }?.jsonArray?.mapIndexed { i, element ->
+        val m = element.jsonObject
+        S3dSceneModel(
+            path = m.optionalString("path") ?: defaultPath ?: throw InputError("models[$i].path is missing and there is no top-level path"),
+            tgi = parseTgi(m.optionalString("tgi") ?: throw InputError("models[$i].tgi is missing")),
+            variants = parseS3dVariants(m.optionalString("variants"), "models[$i].variants"),
+            offset = m["offset"]?.jsonArray?.map { it.jsonPrimitive.double } ?: listOf(0.0, 0.0, 0.0),
+            rotation = m.optionalInt("rotation") ?: 0,
+        )
+    } ?: run {
+        val (path, tgi) = parseReadEntryRequest(request)
+        listOf(S3dSceneModel(path = path, tgi = tgi, variants = parseS3dVariants(args.optionalString("variants"))))
+    }
+    return RenderS3dRequest(
+        models = models,
+        outputPath = args.requiredString("outputPath"),
+        zoom = args.optionalInt("zoom") ?: 5,
+        rotation = args.optionalInt("rotation") ?: 0,
+        yaw = args.optionalNumber("yaw"),
+        pitch = args.optionalNumber("pitch"),
+        mode = args.optionalString("mode") ?: "textured",
+        night = args.optionalBoolean("night") ?: false,
+        edges = args.optionalBoolean("edges") ?: false,
+        size = args.optionalInt("size"),
+        background = args.optionalString("background"),
+        sheet = args.optionalString("sheet") ?: "none",
+        frame = args.optionalInt("frame") ?: 0,
+        supersample = args.optionalInt("supersample") ?: 2,
+        texturePaths = args.optionalStringList("texturePaths"),
+    )
+}
+
+private fun parseExportS3dObjRequest(request: CallToolRequest): ExportS3dObjRequest {
+    val args = request.arguments
+    val (path, tgi) = parseReadEntryRequest(request)
+    return ExportS3dObjRequest(
+        path = path,
+        tgi = tgi,
+        outputPath = args.requiredString("outputPath"),
+        frame = args.optionalInt("frame") ?: 0,
+        texturePaths = args.optionalStringList("texturePaths"),
+    )
+}
+
+private fun writeS3dResultJson(result: WriteS3dResult): JsonObject = buildJsonObject {
+    put("outputPath", result.outputPath)
+    putJsonArray("entries") {
+        result.entries.forEach { e ->
+            add(buildJsonObject {
+                put("tgi", tgiJson(e.tgi))
+                put("kind", e.kind.name)
+                e.zoom?.let { put("zoom", it) }
+                e.rotation?.let { put("rotation", it) }
+                if (e.kind == KnownEntryKind.S3D) {
+                    put("meshCount", e.meshCount)
+                    put("vertexCount", e.vertexCount)
+                    put("triangleCount", e.triangleCount)
+                    e.bounds?.let { put("bounds", s3dBoundsJson(it)) }
+                }
+            })
+        }
+    }
+    put("packageEntryCount", result.packageEntryCount)
+    put("bytesWritten", result.bytesWritten)
+    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
+}
+
+private fun renderS3dResultJson(result: RenderS3dResult): JsonObject = buildJsonObject {
+    put("outputPath", result.outputPath)
+    put("width", result.width)
+    put("height", result.height)
+    put("tiles", result.tiles)
+    put("trianglesDrawn", result.trianglesDrawn)
+    put("pixelsPerMetre", result.pixelsPerMetre)
+    putJsonArray("texturesFound") { result.texturesFound.forEach { add(JsonPrimitive(it)) } }
+    putJsonArray("texturesMissing") { result.texturesMissing.forEach { add(JsonPrimitive(it)) } }
+    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
+}
+
+private fun exportS3dObjResultJson(result: ExportS3dObjResult): JsonObject = buildJsonObject {
+    put("objPath", result.objPath)
+    put("mtlPath", result.mtlPath)
+    putJsonArray("texturePngs") { result.texturePngs.forEach { add(JsonPrimitive(it)) } }
+    put("meshCount", result.meshCount)
+    put("vertexCount", result.vertexCount)
+    put("triangleCount", result.triangleCount)
+    putJsonArray("texturesMissing") { result.texturesMissing.forEach { add(JsonPrimitive(it)) } }
+    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
+}
+
+private fun s3dOutputSchema(properties: kotlinx.serialization.json.JsonObjectBuilder) = with(properties) {
+    putJsonObject("outputPath") {
+        put("type", "string")
+        put("description", "DBPF package to write.")
+    }
+    putJsonObject("variants") {
+        put("type", "string")
+        putJsonArray("enum") { listOf("single", "zooms", "rkt1").forEach { add(JsonPrimitive(it)) } }
+        put("description", "single (default): one entry at the TGI. zooms: 5 entries, instance + 0x100 per zoom (zoom 1 first). rkt1: 20 entries, + 0x100 per zoom and + 0x10 per rotation; rotation r is rotation 0 turned r quarter turns ((x, z) -> (-z, x) per turn), which is right for True3D models only.")
+    }
+    putJsonObject("compressed") { put("type", "boolean"); put("description", "QFS-compress new entries. Default true.") }
+    putJsonObject("overwrite") { put("type", "boolean"); put("description", "Replace an existing output file entirely. Default false.") }
+    putJsonObject("merge") { put("type", "boolean"); put("description", "Keep the other entries of an existing output file and replace entries with the same TGI. Default false.") }
+}
+
+private const val S3D_COORDINATES = "Coordinates are metres: x east, y up, z south; a tile is 16 x 16 with (0, 0, 0) at its centre. Vectors are [x, y, z]. IDs are hexadecimal strings. Transforms: {scale: n or [x,y,z] (negative mirrors, winding is fixed), rotate: [x,y,z] degrees (right-hand rule, applied x then y then z), translate: [x,y,z], pivot: [x,y,z]}; scale, then rotate about the pivot, then translate."
+
+private fun buildS3dInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("tgi") {
+            put("type", "string")
+            put("description", "S3D TGI (type 5AD0E817) of the model, or the base of its zoom/rotation family.")
+        }
+        s3dOutputSchema(this)
+        putJsonObject("model") {
+            put("type", "object")
+            put("description", "Model spec (or give modelPath). $S3D_COORDINATES " +
+                "Fields: materials: {key: {texture: FSH instance | color: \"#RRGGBB\" (plain colour shaded by face direction through a generated brightness atlas, as NAM's true-3D props), png: file to encode as that texture, pngFormat: Dxt1|Dxt3|A8R8G8B8|A0R8G8B8 (default Dxt1 for opaque, Dxt3 for cutout, A8R8G8B8 for blend), alpha: opaque|cutout|blend, wrap: repeat|clamp, filter: bilinear|nearest, backfaceCulling: true, name}}; " +
+                "meshes: [{name, material: key, parts: [...], transform, keyframes: [{frame, transform (interpolated), uvOffset: [u,v] (held), material (held)}], minZoom: 1-5}]; " +
+                "parts (kind): box {min, max, skip: [top|bottom|north|south|west|east]}, cylinder {radius, radiusTop, from, to, segments: 12, caps: true, smooth: true}, prism {outline: [[x,z],...] (concave allowed), bottom, top, caps}, quad {corners: 4 points counter-clockwise seen from the front, uvs, doubleSided}, triangles {vertices: [[x,y,z,u,v],...], indices: triangle list}, obj {path, objects, objMaterial}; every part also takes transform and uv: {mode: unit|planar, size: metres per texture repeat, rect: [u0,v0,u1,v1] atlas region; v = 0 is the top of the image}; " +
+                "obj: {path, transform, minZoom} imports one mesh per OBJ material (named as a materials key); animation: {frames, frameRate: 10, playMode: loop|pingpong|once}.")
+        }
+        putJsonObject("modelPath") {
+            put("type", "string")
+            put("description", "JSON file with the model spec, instead of model. Relative png/obj paths in it are relative to this file.")
+        }
+        putJsonObject("atlasTexture") {
+            put("type", "string")
+            put("description", "FSH instance for the generated brightness atlas. Required when a material has a color.")
+        }
+        putJsonObject("textureGroup") {
+            put("type", "string")
+            put("description", "FSH group of the written textures. Defaults to the S3D group (the game looks there first).")
+        }
+        putJsonObject("exemplar") {
+            put("type", "object")
+            put("description", "Optional prop exemplar after Maxis' plain prop (Street4x1x2_Bench) with NAM's additions: {instance, group: C977C536, name, occupantSize: [x,y,z] (default: model bounds), orientToSlope: true, previewable: true, families: [IDs] (Building/prop Family), appearanceZooms: [2,3,4,5]}. Needs variants single (ResourceKeyType0) or rkt1 (ResourceKeyType1).")
+        }
+    },
+    required = listOf("tgi", "outputPath"),
+)
+
+private fun editS3dInputSchema(): Tool.Input {
+    val base = readEntryByTgiInputSchema()
+    return Tool.Input(
+        properties = buildJsonObject {
+            base.properties.forEach { (key, value) -> put(key, value) }
+            putJsonObject("sourceVariants") {
+                put("type", "string")
+                putJsonArray("enum") { listOf("single", "zooms", "rkt1").forEach { add(JsonPrimitive(it)) } }
+                put("description", "single (default): edit the entry at the TGI. zooms: edit the five zoom models (TGI + 0x100 per zoom) with the same ops, each on its own. rkt1: edit all 20 entries of the family (+0x100 per zoom, +0x10 per rotation) and write them with variants rkt1; each rotation is turned back to rotation 0 for the ops, so coordinates mean the same in every view and BAT models keep the textures drawn for each view.")
+            }
+            putJsonObject("ops") {
+                put("type", "array")
+                put("description", "Operations applied in order (or give opsPath). $S3D_COORDINATES Most ops take select: {meshes: [indices], names: [...], textures: [IDs]} (a mesh matches if any list matches; no select = all meshes). " +
+                    "op: transform {transform}; align {x, y, z: min|center|max|none} moves the bounds to 0; uv {flipU, flipV, quarterTurns, scale: [u,v], offset: [u,v]}; clip {axis: x|y|z, min, max} cuts faces at the planes with interpolated UVs; removeMeshes {select}; keepMeshes {select}; remapTextures {map: {old: new}}; material {set: {texture, alpha: opaque|cutout|blend, wrap, filter, backfaceCulling}}; merge {tgi, path (default this package), transform, variants: single (default, the same entry everywhere) | zooms | rkt1 (tgi is a family base; each edited entry takes the same slot)} appends another model's meshes; flipWinding; doubleSided.")
+                putJsonObject("items") { put("type", "object") }
+            }
+            putJsonObject("opsPath") {
+                put("type", "string")
+                put("description", "JSON file with the ops array, instead of ops.")
+            }
+            putJsonObject("outputTgi") {
+                put("type", "string")
+                put("description", "S3D TGI (or family base) to write. Defaults to the source TGI.")
+            }
+            s3dOutputSchema(this)
+        },
+        required = listOf("path", "outputPath"),
+    )
+}
+
+private fun renderS3dInputSchema(): Tool.Input {
+    val base = readEntryByTgiInputSchema()
+    return Tool.Input(
+        properties = buildJsonObject {
+            base.properties.forEach { (key, value) -> put(key, value) }
+            putJsonObject("variants") {
+                put("type", "string")
+                putJsonArray("enum") { listOf("single", "rkt1").forEach { add(JsonPrimitive(it)) } }
+                put("description", "rkt1: the TGI is the base of a model family; each view draws its entry (+0x100 per zoom, +0x10 per rotation). single (default): the entry is turned for other rotations.")
+            }
+            putJsonObject("models") {
+                put("type", "array")
+                put("description", "A scene instead of path/tgi: [{path (default the top-level path), tgi, variants: single|rkt1, offset: [x,y,z] metres, rotation: quarter turns}].")
+                putJsonObject("items") { put("type", "object") }
+            }
+            putJsonObject("outputPath") { put("type", "string"); put("description", "PNG file to write.") }
+            putJsonObject("zoom") { put("type", "integer"); put("description", "Game zoom 1-5. Default 5.") }
+            putJsonObject("rotation") { put("type", "integer"); put("description", "Game view rotation 0-3. Default 0.") }
+            putJsonObject("yaw") { put("type", "number"); put("description", "Free camera: degrees turned from the game view about the vertical axis.") }
+            putJsonObject("pitch") { put("type", "number"); put("description", "Free camera: degrees below the horizon. Default the game pitch of the zoom (45 at zoom 5).") }
+            putJsonObject("mode") {
+                put("type", "string")
+                putJsonArray("enum") { listOf("textured", "shaded", "wireframe").forEach { add(JsonPrimitive(it)) } }
+                put("description", "textured (default, as the game draws it), shaded (untextured grey lit by face direction, to show shape), wireframe.")
+            }
+            putJsonObject("night") { put("type", "boolean"); put("description", "Night view: dimmed light (SC4PIM-X's night light), then each texture's night texture (instance + 0x8000, same group) over it at full brightness, as the game's decal layer does. Glow materials (framebuffer blending) stay at full brightness. Default false.") }
+            putJsonObject("edges") { put("type", "boolean"); put("description", "Draw the visible triangle edges on top. Default false.") }
+            putJsonObject("size") { put("type", "integer"); put("description", "Fit each tile into size x size pixels (16-4096). Default: the game's pixel scale for the zoom.") }
+            putJsonObject("background") { put("type", "string"); put("description", "#RRGGBB. Default transparent.") }
+            putJsonObject("sheet") {
+                put("type", "string")
+                putJsonArray("enum") { listOf("none", "rotations", "zooms", "all").forEach { add(JsonPrimitive(it)) } }
+                put("description", "none (default), rotations (4 tiles), zooms (5 tiles) or all (5 rows of zooms x 4 rotations).")
+            }
+            putJsonObject("frame") { put("type", "integer"); put("description", "Animation frame. Default 0.") }
+            putJsonObject("supersample") { put("type", "integer"); put("description", "Anti-aliasing factor 1-4. Default 2.") }
+            putJsonObject("texturePaths") {
+                put("type", "array")
+                putJsonObject("items") { put("type", "string") }
+                put("description", "Packages and folders searched for FSH textures after each model's own package, in this order. A folder is searched in game load order, last-loaded file first. Add the game folder for Maxis textures.")
+            }
+        },
+        required = listOf("outputPath"),
+    )
+}
+
+private fun exportS3dObjInputSchema(): Tool.Input {
+    val base = readEntryByTgiInputSchema()
+    return Tool.Input(
+        properties = buildJsonObject {
+            base.properties.forEach { (key, value) -> put(key, value) }
+            putJsonObject("outputPath") { put("type", "string"); put("description", "OBJ file to write. The MTL file and texture PNGs go next to it.") }
+            putJsonObject("frame") { put("type", "integer"); put("description", "Animation frame to export. Default 0.") }
+            putJsonObject("texturePaths") {
+                put("type", "array")
+                putJsonObject("items") { put("type", "string") }
+                put("description", "Packages and folders searched for FSH textures after the model's own package, as in render_s3d_png.")
+            }
+        },
+        required = listOf("path", "outputPath"),
+    )
+}
