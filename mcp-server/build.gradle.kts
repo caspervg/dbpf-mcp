@@ -24,3 +24,10 @@ dependencies {
 application {
     mainClass = "com.github.caspervg.dbpfmcp.server.MainKt"
 }
+
+// Main.kt reads the server version from the manifest.
+tasks.jar {
+    manifest {
+        attributes("Implementation-Version" to project.version)
+    }
+}
