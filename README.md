@@ -178,6 +178,16 @@ The build writes this launcher:
 mcp-server/build/install/mcp-server/bin/mcp-server
 ```
 
+## Verify a release download
+
+Each release ZIP has a provenance attestation. It proves that GitHub Actions built the ZIP from this repository, with [memo33/sc4-dll-actions](https://github.com/memo33/sc4-dll-actions). To check a download, run:
+
+```sh
+gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions --signer-digest a2b19afc2acfaf78bc23191c019955022725e514
+```
+
+The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
+
 ## Client setup
 
 For a stdio MCP client, set the command to the installed launcher:

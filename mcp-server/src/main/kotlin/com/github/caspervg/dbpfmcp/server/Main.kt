@@ -143,7 +143,8 @@ fun main(): Unit = runBlocking {
     val json = Json { prettyPrint = true }
     val closed = CompletableDeferred<Unit>()
     val server = Server(
-        serverInfo = Implementation("dbpf-mcp", "0.1.0"),
+        // The version is null when the server runs from classes instead of the jar (gradlew run).
+        serverInfo = Implementation("dbpf-mcp", object {}.javaClass.`package`?.implementationVersion ?: "dev"),
         options = ServerOptions(
             capabilities = ServerCapabilities(
                 tools = ServerCapabilities.Tools(listChanged = false),
