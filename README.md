@@ -12,6 +12,49 @@
 
 The server uses the `backend-scdbpf` adapter and runs over MCP stdio.
 
+## Install and use
+
+1. Install Java 21 or newer, for example [Temurin](https://adoptium.net/). The launcher uses `JAVA_HOME`, or else `java` on the `PATH`.
+2. Download `dbpf-mcp-<version>.zip` from [Releases](https://github.com/caspervg/dbpf-mcp/releases) and unzip it to a folder of your choice. Optionally [verify the download](#verify-a-release-download).
+3. Add the server to your MCP client. The command is the launcher in the `bin` folder: `bin\mcp-server.bat` on Windows, `bin/mcp-server` on Linux and macOS.
+
+Most agent CLIs add a stdio server with one command. Each command below adds the server for all your projects. Replace the path with your own:
+
+```sh
+# Claude Code
+claude mcp add --scope user dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
+# Codex
+codex mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
+# GitHub Copilot CLI
+copilot mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
+# pi
+pi mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
+```
+
+For a client with a JSON config, such as Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "dbpf": {
+      "command": "C:\\path\\to\\dbpf-mcp\\bin\\mcp-server.bat"
+    }
+  }
+}
+```
+
+Restart the client. Then ask it about a package, for example "Inspect `C:\...\Plugins\MyLot.SC4Lot`". See [Basic use](#basic-use) for the usual workflow.
+
+### Verify a release download
+
+Each release ZIP has a provenance attestation. It proves that GitHub Actions built the ZIP from this repository, with [memo33/sc4-dll-actions](https://github.com/memo33/sc4-dll-actions). To check a download, run:
+
+```sh
+gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions --signer-digest a2b19afc2acfaf78bc23191c019955022725e514
+```
+
+The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
+
 ## Features
 
 ### Read
@@ -145,7 +188,9 @@ Export and then build gives the same entries. Tests:
 - `integration-tests`: end-to-end and snapshot tests.
 - `vendor/sc4-properties`: Git submodule with the source data of the SC4 property registry.
 
-## Requirements
+## Build requirements
+
+To build from source instead of using a release:
 
 - JDK 21 or a compatible Java toolchain.
 - The Gradle wrapper of this repository.
@@ -178,19 +223,9 @@ The build writes this launcher:
 mcp-server/build/install/mcp-server/bin/mcp-server
 ```
 
-## Verify a release download
+## Client setup for a source build
 
-Each release ZIP has a provenance attestation. It proves that GitHub Actions built the ZIP from this repository, with [memo33/sc4-dll-actions](https://github.com/memo33/sc4-dll-actions). To check a download, run:
-
-```sh
-gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions --signer-digest a2b19afc2acfaf78bc23191c019955022725e514
-```
-
-The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
-
-## Client setup
-
-For a stdio MCP client, set the command to the installed launcher:
+For a stdio MCP client, set the command to the launcher of your build:
 
 ```json
 {
