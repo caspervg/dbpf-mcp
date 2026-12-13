@@ -289,6 +289,7 @@ fun main(): Unit = runBlocking {
                     put("cachePath", result.cachePath)
                     put("fileCount", result.fileCount)
                     put("indexedFileCount", result.indexedFileCount)
+                    put("complete", result.complete)
                     put("entryCount", result.entryCount)
                     put("skippedFileCount", result.skippedFileCount)
                     put("warningCount", result.warningCount)
@@ -316,6 +317,8 @@ fun main(): Unit = runBlocking {
                     put("entryCount", result.entryCount)
                     put("staleIndexedFileCount", result.staleIndexedFileCount)
                     put("missingIndexedFileCount", result.missingIndexedFileCount)
+                    put("unindexedFileCount", result.unindexedFileCount)
+                    put("complete", result.complete)
                     put("builtAtEpochMillis", result.builtAtEpochMillis?.let(::JsonPrimitive) ?: JsonNull)
                 }
             }
@@ -390,6 +393,7 @@ fun main(): Unit = runBlocking {
                     put("tgi", tgiJson(result.tgi))
                     put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
                     put("exemplarName", result.exemplarName?.let(::JsonPrimitive) ?: JsonNull)
+                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
                     putJsonArray("parentChain") {
                         result.parentChain.forEach { add(parentChainItemJson(it)) }
                     }
@@ -412,6 +416,7 @@ fun main(): Unit = runBlocking {
                     put("tgi", tgiJson(result.tgi))
                     put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
                     put("cohortName", result.cohortName?.let(::JsonPrimitive) ?: JsonNull)
+                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
                     putJsonArray("parentChain") {
                         result.parentChain.forEach { add(parentChainItemJson(it)) }
                     }
@@ -1817,14 +1822,19 @@ private fun parseTgiArguments(args: JsonObject): Tgi {
 private fun JsonObject.requiredString(name: String): String =
     optionalString(name) ?: throw InputError("Missing required argument: $name")
 
-private fun JsonObject.optionalString(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
-
-private fun JsonObject.requiredArray(name: String): List<JsonElement> =
-    this[name]?.jsonArray?.toList() ?: throw InputError("Missing required argument: $name")
-
-private fun JsonObject.optionalInt(name: String): Int? {
+internal fun JsonObject.optionalString(name: String): String? {
     val element = this[name] ?: return null
-    return element.jsonPrimitive.intOrNull ?: throw InputError("$name must be an integer")
+    return (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: throw InputError("$name must be a string")
+}
+
+internal fun JsonObject.requiredArray(name: String): List<JsonElement> =
+    (this[name] as? JsonArray)?.toList() ?: throw InputError("$name must be an array")
+
+internal fun JsonObject.optionalInt(name: String): Int? {
+    val element = this[name] ?: return null
+    return (element as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+        ?: throw InputError("$name must be an integer")
 }
 
 private fun JsonObject.optionalIntInRange(
@@ -1840,7 +1850,11 @@ private fun JsonObject.optionalIntInRange(
     return value
 }
 
-private fun JsonObject.optionalBoolean(name: String): Boolean? = this[name]?.jsonPrimitive?.booleanOrNull
+internal fun JsonObject.optionalBoolean(name: String): Boolean? {
+    val element = this[name] ?: return null
+    return (element as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+        ?: throw InputError("$name must be a boolean")
+}
 
 private fun tgiJson(tgi: Tgi): JsonObject = buildJsonObject {
     put("type", formatHex32(tgi.type))
@@ -1966,6 +1980,7 @@ private fun propertyJson(property: ExemplarProperty): JsonObject = buildJsonObje
     put("semanticType", property.semanticType?.let(::JsonPrimitive) ?: JsonNull)
     put("interpretation", property.interpretation ?: JsonNull)
     put("rawHex", property.rawHex?.let(::JsonPrimitive) ?: JsonNull)
+    put("decodeWarning", property.decodeWarning?.let(::JsonPrimitive) ?: JsonNull)
 }
 
 private fun imageEntryJson(image: com.github.caspervg.dbpfmcp.core.ImageEntryModel): JsonObject = buildJsonObject {
@@ -2202,7 +2217,7 @@ private fun indexPluginsInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("rootPath") {
             put("type", "string")
-            put("description", "Filesystem path to a Plugins directory. This is the only tool that recursively scans plugin folders.")
+            put("description", "Filesystem path to a Plugins directory. Reads packages recursively to build an index.")
         }
         putJsonObject("forceRefresh") {
             put("type", "boolean")
@@ -2220,7 +2235,7 @@ private fun indexStatusInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("rootPath") {
             put("type", "string")
-            put("description", "Filesystem path to a Plugins directory previously passed to index_plugins.")
+            put("description", "Filesystem path to an indexed Plugins directory. Walks file metadata to detect added, changed, or missing packages.")
         }
     },
     required = listOf("rootPath"),
@@ -2315,7 +2330,7 @@ private fun readEntryByTgiInputSchema(includeResolveParent: Boolean = false): To
             }
             putJsonObject("rootPath") {
                 put("type", "string")
-                put("description", "Optional indexed Plugins directory for cross-package parent lookup. This never scans folders; call index_plugins first.")
+                put("description", "Optional indexed Plugins directory for cross-package parent lookup. Validates folder metadata for freshness; call index_plugins first.")
             }
         }
     },
@@ -2346,7 +2361,7 @@ private fun exportEntryByTgiInputSchema(): Tool.Input = Tool.Input(
         }
         putJsonObject("outputPath") {
             put("type", "string")
-            put("description", "Filesystem path where the exported file will be written.")
+            put("description", "Filesystem path for a new export file. Existing files are never overwritten.")
         }
     },
     required = listOf("path", "outputPath"),
@@ -2508,7 +2523,7 @@ private fun exportFshPngInputSchema(): Tool.Input = Tool.Input(
         putJsonObject("instance") { put("type", "string") }
         putJsonObject("outputPath") {
             put("type", "string")
-            put("description", "Filesystem path where the PNG will be written.")
+            put("description", "Filesystem path for a new PNG file. Existing files are never overwritten.")
         }
         putJsonObject("elementIndex") {
             put("type", "integer")

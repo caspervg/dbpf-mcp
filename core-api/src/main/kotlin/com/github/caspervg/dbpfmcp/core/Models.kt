@@ -51,6 +51,7 @@ data class ExemplarProperty(
     val semanticType: String? = null,
     val interpretation: JsonElement? = null,
     val rawHex: String? = null,
+    val decodeWarning: String? = null,
 )
 
 @Serializable
@@ -60,6 +61,7 @@ data class ExemplarModel(
     val exemplarName: String? = null,
     val properties: List<ExemplarProperty>,
     val parentChain: List<ParentChainItem> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 @Serializable
@@ -69,6 +71,7 @@ data class CohortModel(
     val cohortName: String? = null,
     val properties: List<ExemplarProperty>,
     val parentChain: List<ParentChainItem> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 @Serializable
@@ -257,6 +260,7 @@ data class IndexPluginsResult(
     val warningCount: Int,
     val warnings: List<String>,
     val builtAtEpochMillis: Long,
+    val complete: Boolean = false,
 )
 
 @Serializable
@@ -269,6 +273,8 @@ data class IndexStatusResult(
     val staleIndexedFileCount: Int,
     val missingIndexedFileCount: Int,
     val builtAtEpochMillis: Long? = null,
+    val unindexedFileCount: Int = 0,
+    val complete: Boolean = false,
 )
 
 @Serializable

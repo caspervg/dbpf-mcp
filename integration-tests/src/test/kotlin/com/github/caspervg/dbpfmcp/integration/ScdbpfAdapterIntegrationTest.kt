@@ -118,6 +118,14 @@ class ScdbpfAdapterIntegrationTest {
         assertEquals(4, listResult.entries.size)
         assertTrue(listResult.entries.first().compressed != null)
 
+        val originalBytes = java.nio.file.Files.readAllBytes(packagePath)
+        assertFailsWith<java.nio.file.FileAlreadyExistsException> {
+            adapter.exportExemplarText(ExportExemplarTextRequest(
+                packagePath.toString(), Tgi(0x6534284AL, 0L, 0x12345678L), packagePath.toString(),
+            ))
+        }
+        kotlin.test.assertContentEquals(originalBytes, java.nio.file.Files.readAllBytes(packagePath))
+
         val filteredListResult = adapter.listEntries(
             ListEntriesRequest(
                 path = packagePath.toString(),
@@ -1048,6 +1056,90 @@ class ScdbpfAdapterIntegrationTest {
         assertTrue(fileError.message.orEmpty().contains("directory"))
     }
 
+    @Test
+    fun `reads QFS compressed native PNG`() {
+        val output = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", output)
+        // Trailing bytes are legal to ignore when reading PNG and make QFS compression deterministic.
+        val png = output.toByteArray() + ByteArray(4096)
+        val path = tempDir.resolve("compressed-png.dat")
+        val tgi = ScTgi.apply(0x856DDBAC.toInt(), 0, 1)
+        ScDbpfFileObject.`MODULE$`.write(
+            CollectionConverters.asScala(listOf(BufferedEntry.apply(tgi, RawType.apply(png), true))),
+            path.toFile(), Option.empty(), Option.empty(),
+            io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+        )
+        val adapter = ScdbpfAdapter()
+        assertEquals(true, adapter.listEntries(ListEntriesRequest(path.toString(), kindFilter = KnownEntryKind.PNG)).entries.single().compressed)
+        val image = adapter.readImageEntry(com.github.caspervg.dbpfmcp.core.ReadImageEntryRequest(
+            path.toString(), Tgi(0x856DDBACL, 0, 1),
+        ))
+        assertEquals(2, image.width)
+        assertEquals(2, image.height)
+        kotlin.test.assertContentEquals(png, java.util.Base64.getDecoder().decode(image.payloadBase64))
+    }
+
+    @Test
+    fun `resource interpretation agrees across exemplar inspection and explanation`() {
+        val path = tempDir.resolve("resource-keys.dat")
+        val tgi = ScTgi.apply(0x6534284A, 0, 1)
+        val exemplar = parseTextExemplar("""
+            EQZT1###
+            ParentCohort=Key:{0,0,0}
+            PropCount=3
+            0x27812820:{"RKT0"}=Uint32:3:{0x5AD0E817,0xBADB57F1,0x12340000}
+            0x27812821:{"RKT1"}=Uint32:3:{0x5AD0E817,0xBADB57F1,0x98760000}
+            0x27812840:{"Demand"}=Uint32:6:{0x1010,1,0x1020,2,0x1030,3}
+        """.trimIndent(), tgi)
+        ScDbpfFileObject.`MODULE$`.write(
+            CollectionConverters.asScala(listOf(BufferedEntry.apply(tgi, exemplar, false))),
+            path.toFile(), Option.empty(), Option.empty(),
+            io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+        )
+        val adapter = ScdbpfAdapter()
+        val expected = listOf(Tgi(0x5AD0E817L, 0xBADB57F1L, 0x12340000L))
+        val read = adapter.readExemplar(ReadExemplarRequest(path.toString(), Tgi(0x6534284AL, 0, 1)))
+        assertEquals(null, read.properties.single { it.id == 0x27812840L }.semanticType)
+        assertTrue(read.warnings.single().contains("takes precedence"))
+        val inspected = adapter.inspectPackage(InspectPackageRequest(path.toString()))
+        assertEquals(expected, inspected.sc4ObjectHints.single().resourceKeys)
+        assertTrue(inspected.warnings.any { it.contains("takes precedence") })
+        val explained = adapter.explainEntry(ExplainEntryRequest(path.toString(), Tgi(0x6534284AL, 0, 1)))
+        assertEquals(expected, explained.relationships.filter { it.kind == "resourceKey" }.map { it.tgi })
+    }
+
+    @Test
+    fun `bad property interpretation preserves exemplar and cohort raw values`() {
+        val adapter = ScdbpfAdapter()
+        for (isCohort in listOf(false, true)) {
+            val type = if (isCohort) 0x05342861 else 0x6534284A
+            val path = tempDir.resolve("mismatch-$isCohort.dat")
+            val props = CollectionConverters.asScala(listOf(
+                Tuple2(UInt(0x20), createProperty("Still readable")),
+                Tuple2(UInt(0x27812844), createProperty(UInt(7))),
+                Tuple2(UInt(0x27812810), createProperty(Float.NaN)),
+            ))
+            val exemplar = ScExemplarObject.`MODULE$`.apply(ScTgi.Blank(), isCohort, props)
+            ScDbpfFileObject.`MODULE$`.write(
+                CollectionConverters.asScala(listOf(BufferedEntry.apply(ScTgi.apply(type, 0, 1), exemplar, false))),
+                path.toFile(), Option.empty(), Option.empty(),
+                io.github.memo33.scdbpf.`package`.strategy().throwExceptions(),
+            )
+            val tgi = Tgi(type.toLong(), 0, 1)
+            val properties = if (isCohort) adapter.readCohort(ReadCohortRequest(path.toString(), tgi)).properties
+                else adapter.readExemplar(ReadExemplarRequest(path.toString(), tgi)).properties
+            assertEquals(3, properties.size)
+            val mismatched = properties.single { it.id == 0x27812844L }
+            assertEquals(false, mismatched.typeMatchesExpected)
+            assertEquals(7L, mismatched.decodedValues!!.single().decimal)
+            assertNotNull(mismatched.decodeWarning)
+            val nonfinite = properties.single { it.id == 0x27812810L }
+            assertEquals(kotlinx.serialization.json.JsonPrimitive("NaN"), nonfinite.values.single())
+            assertNotNull(nonfinite.decodeWarning)
+            assertEquals("Still readable", adapter.inspectPackage(InspectPackageRequest(path.toString())).sc4ObjectHints.single().name)
+        }
+    }
+
     private fun createProperty(value: Any): DbpfProperty.PropertyList<*> {
         val valueTypeModule = Class.forName("io.github.memo33.scdbpf.DbpfProperty\$ValueType\$")
             .getField("MODULE$")
@@ -1055,6 +1147,7 @@ class ScdbpfAdapterIntegrationTest {
         val methodName = when (value) {
             is String -> "String"
             is UInt -> "Uint32"
+            is Float -> "Float32"
             else -> error("Unsupported fixture property value: ${value::class.qualifiedName}")
         }
         val valueType = valueTypeModule.javaClass.getMethod(methodName).invoke(valueTypeModule)

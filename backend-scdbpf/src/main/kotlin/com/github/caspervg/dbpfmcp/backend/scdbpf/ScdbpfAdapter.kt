@@ -137,6 +137,8 @@ import com.github.caspervg.dbpfmcp.semantics.describeProperty
 import com.github.caspervg.dbpfmcp.semantics.kindForType
 import com.github.caspervg.dbpfmcp.semantics.maybeExemplarName
 import com.github.caspervg.dbpfmcp.semantics.propertyName
+import com.github.caspervg.dbpfmcp.semantics.resourceKeys
+import com.github.caspervg.dbpfmcp.semantics.resourceKeyWarnings
 import com.github.caspervg.dbpfmcp.semantics.typesAreCompatible
 import io.github.memo33.passera.unsigned.UByte
 import io.github.memo33.passera.unsigned.UInt
@@ -189,6 +191,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.Base64
 import javax.imageio.ImageIO
 import java.awt.image.BufferedImage
@@ -206,19 +210,6 @@ class ScdbpfAdapter : DbpfService {
     private val rulTools = RulTools(pluginIndexer, ::readTextEntry)
     private val json = Json { prettyPrint = true }
 
-    private val resourceKeyPropertyIds = setOf(
-        0x27812820L,
-        0x27812821L,
-        0x27812822L,
-        0x2781282AL,
-        0x27812832L,
-        0x27812840L,
-        0x27812841L,
-        0x27812843L,
-        0x27812844L,
-        0x27812845L,
-    )
-
     override fun listEntries(request: ListEntriesRequest): ListEntriesResult {
         validatePaging(request)
         val dbpf = readPackage(request.path)
@@ -230,23 +221,13 @@ class ScdbpfAdapter : DbpfService {
         val labelContains = request.labelContains
 
         val filtered = entries.asSequence()
-            .map { entry ->
-                val tgi = tgiToDomain(entry.tgi())
-                val rawEntry = entry.toRawEntry(handler) as RawEntry
-                EntrySummary(
-                    tgi = tgi,
-                    kind = kindForType(tgi.type),
-                    size = entry.size().toLong(),
-                    compressed = rawEntry.compressed(),
-                    label = entry.tgi().label().takeIf(String::isNotBlank),
-                )
-            }
-            .filter { request.typeFilter == null || it.tgi.type == request.typeFilter }
-            .filter { request.groupFilter == null || it.tgi.group == request.groupFilter }
-            .filter { request.kindFilter == null || it.kind == request.kindFilter }
-            .filter { labelContains == null || (it.label?.contains(labelContains, ignoreCase = true) == true) }
+            .filter { request.typeFilter == null || tgiToDomain(it.tgi()).type == request.typeFilter }
+            .filter { request.groupFilter == null || tgiToDomain(it.tgi()).group == request.groupFilter }
+            .filter { request.kindFilter == null || kindForType(tgiToDomain(it.tgi()).type) == request.kindFilter }
+            .filter { labelContains == null || it.tgi().label().contains(labelContains, ignoreCase = true) }
             .drop(offset)
             .let { sequence -> if (limit != null) sequence.take(limit) else sequence }
+            .map(::entrySummary)
             .toList()
 
         return ListEntriesResult(
@@ -303,6 +284,10 @@ class ScdbpfAdapter : DbpfService {
         val maxNotableEntries = request.maxNotableEntries ?: 20
         val maxObjectHints = request.maxObjectHints ?: 25
         val warnings = mutableListOf<String>()
+        var omittedWarnings = 0
+        fun warn(message: String) {
+            if (warnings.size < 50) warnings += message else omittedWarnings++
+        }
         val notableEntries = summaries.asSequence()
             .filter { it.kind != KnownEntryKind.UNKNOWN || it.label != null }
             .sortedWith(compareBy<EntrySummary> { notablePriority(it.kind) }.thenBy { it.tgi.type }.thenBy { it.tgi.instance })
@@ -321,7 +306,7 @@ class ScdbpfAdapter : DbpfService {
             .asSequence()
             .map { it as StreamedEntry }
             .filter { tgiToDomain(it.tgi()).type in setOf(SC4TypeIds.EXEMPLAR, SC4TypeIds.COHORT) }
-            .mapNotNull { entry -> inspectExemplarLikeEntry(entry, warnings) }
+            .mapNotNull { entry -> inspectExemplarLikeEntry(entry, ::warn) }
             .take(maxObjectHints)
             .toList()
 
@@ -331,6 +316,7 @@ class ScdbpfAdapter : DbpfService {
         if (objectHints.size == maxObjectHints) {
             warnings += "sc4ObjectHints truncated at $maxObjectHints; use read_exemplar/read_cohort for specific entries."
         }
+        if (omittedWarnings > 0) warnings += "$omittedWarnings additional inspection warnings omitted."
 
         return InspectPackageResult(
             packagePath = File(request.path).absolutePath,
@@ -395,6 +381,7 @@ class ScdbpfAdapter : DbpfService {
             parentCohort = if (isBlankTgi(parent)) null else tgiToDomain(parent),
             exemplarName = exemplarName,
             properties = properties,
+            warnings = resourceKeyWarnings(properties.associate { it.id to it.values }),
             parentChain = if (request.resolveParent) {
                 resolveParentChain(dbpf, parent, request.path, request.rootPath)
             } else {
@@ -433,6 +420,7 @@ class ScdbpfAdapter : DbpfService {
             parentCohort = if (isBlankTgi(parent)) null else tgiToDomain(parent),
             cohortName = cohortName,
             properties = properties,
+            warnings = resourceKeyWarnings(properties.associate { it.id to it.values }),
             parentChain = if (request.resolveParent) {
                 resolveParentChain(dbpf, parent, request.path, request.rootPath)
             } else {
@@ -2220,18 +2208,18 @@ class ScdbpfAdapter : DbpfService {
     }
 
     private fun packageEntrySummaries(dbpf: io.github.memo33.scdbpf.DbpfFile): List<EntrySummary> =
-        CollectionConverters.asJava(dbpf.entries()).map { entry ->
-            entry as StreamedEntry
-            val tgi = tgiToDomain(entry.tgi())
-            val rawEntry = entry.toRawEntry(handler) as RawEntry
-            EntrySummary(
-                tgi = tgi,
-                kind = kindForType(tgi.type),
-                size = entry.size().toLong(),
-                compressed = rawEntry.compressed(),
-                label = entry.tgi().label().takeIf(String::isNotBlank),
-            )
-        }
+        CollectionConverters.asJava(dbpf.entries()).map { entrySummary(it as StreamedEntry) }
+
+    private fun entrySummary(entry: StreamedEntry): EntrySummary {
+        val tgi = tgiToDomain(entry.tgi())
+        return EntrySummary(
+            tgi = tgi,
+            kind = kindForType(tgi.type),
+            size = entry.size().toLong(),
+            compressed = entry.isCompressed(),
+            label = entry.tgi().label().takeIf(String::isNotBlank),
+        )
+    }
 
     private fun notablePriority(kind: KnownEntryKind): Int = when (kind) {
         KnownEntryKind.EXEMPLAR -> 0
@@ -2262,13 +2250,13 @@ class ScdbpfAdapter : DbpfService {
 
     private fun inspectExemplarLikeEntry(
         entry: StreamedEntry,
-        warnings: MutableList<String>,
+        warn: (String) -> Unit,
     ): Sc4ObjectHint? {
         val tgi = tgiToDomain(entry.tgi())
         val exemplar = try {
             decodeExemplarEntry(entry).content()
         } catch (exception: Exception) {
-            warnings += "Could not decode ${formatTgi(tgi)} for SC4 object hints: ${exception.message}"
+            warn("Could not decode ${formatTgi(tgi)} for SC4 object hints: ${exception.message}")
             return null
         }
         val properties = decodeProperties(exemplar)
@@ -2277,9 +2265,10 @@ class ScdbpfAdapter : DbpfService {
             ?.firstOrNull()
             ?.label
         val parent = exemplar.parent()
-        val resourceKeys = properties
-            .filter { it.id in resourceKeyPropertyIds }
-            .flatMap(::resourceKeysFromProperty)
+        val propertyValues = properties.associate { it.id to it.values }
+        val resourceKeys = resourceKeys(propertyValues)
+        properties.mapNotNull { it.decodeWarning }.forEach { warn("${formatTgi(tgi)}: $it") }
+        resourceKeyWarnings(propertyValues).forEach { warn("${formatTgi(tgi)}: $it") }
         return Sc4ObjectHint(
             tgi = tgi,
             objectClass = objectClassFor(exemplarType, properties),
@@ -2316,15 +2305,6 @@ class ScdbpfAdapter : DbpfService {
             ?.firstOrNull()
             ?.jsonPrimitive
             ?.contentOrNull
-
-    private fun resourceKeysFromProperty(property: ExemplarProperty): List<Tgi> {
-        val values = property.values.mapNotNull { value ->
-            (value as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull()
-        }
-        return values.chunked(3)
-            .filter { it.size == 3 }
-            .map { Tgi(type = it[0], group = it[1], instance = it[2]) }
-    }
 
     private fun resolveParentChain(
         dbpf: io.github.memo33.scdbpf.DbpfFile,
@@ -2453,7 +2433,7 @@ class ScdbpfAdapter : DbpfService {
     private fun writeBytes(outputPath: String, bytes: ByteArray): Path {
         val path = Path.of(outputPath).toAbsolutePath().normalize()
         path.parent?.let(Files::createDirectories)
-        Files.write(path, bytes)
+        Files.write(path, bytes, CREATE_NEW, WRITE)
         return path
     }
 
@@ -2541,7 +2521,7 @@ class ScdbpfAdapter : DbpfService {
         } catch (exception: Exception) {
             throw DecodeError("Failed to read PNG ${tgi}", exception)
         }
-        val bytes = Input.slurpBytes(rawEntry.input(), handler) as ByteArray
+        val bytes = io.github.memo33.scdbpf.DbpfPackager.decompress(Input.slurpBytes(rawEntry.input(), handler) as ByteArray)
         val image: BufferedImage = ImageIO.read(ByteArrayInputStream(bytes))
             ?: throw DecodeError("Failed to decode PNG ${tgi}: unsupported image data")
         return ImageEntryModel(
@@ -2593,17 +2573,26 @@ class ScdbpfAdapter : DbpfService {
             val propertyId = id.toLong()
             val expectedType = canonicalPropertyType(describeProperty(propertyId)?.type)
             val values = propertyValues(propertyList)
-            val decoded = decodePropertyValue(propertyId, values)
+            val actualType = propertyList.valueType().toString()
+            val typeMatchesExpected = typesAreCompatible(actualType, expectedType)
+            var warning = if (typeMatchesExpected == false) "Stored type $actualType differs from registry type $expectedType; registry semantics omitted." else null
+            val decoded = try {
+                decodePropertyValue(propertyId, values, actualType)
+            } catch (exception: Exception) {
+                warning = "Could not interpret property ${formatHex32(propertyId)}: ${exception.message}; raw values preserved."
+                null
+            }
             ExemplarProperty(
                 id = propertyId,
                 name = propertyName(propertyId),
-                valueType = propertyList.valueType().toString(),
+                valueType = actualType,
                 expectedType = expectedType,
-                typeMatchesExpected = typesAreCompatible(propertyList.valueType().toString(), expectedType),
+                typeMatchesExpected = typeMatchesExpected,
                 values = values,
                 decodedValues = decoded?.values,
                 semanticType = decoded?.semanticType,
                 interpretation = decoded?.interpretation,
+                decodeWarning = warning,
             )
         }
 
@@ -2619,8 +2608,8 @@ class ScdbpfAdapter : DbpfService {
         is Boolean -> JsonPrimitive(value)
         is Int -> JsonPrimitive(value.toLong())
         is Long -> JsonPrimitive(value)
-        is Float -> JsonPrimitive(value.toDouble())
-        is Double -> JsonPrimitive(value)
+        is Float -> if (value.isFinite()) JsonPrimitive(value.toDouble()) else JsonPrimitive(value.toString())
+        is Double -> if (value.isFinite()) JsonPrimitive(value) else JsonPrimitive(value.toString())
         is UInt -> JsonPrimitive(value.toLong())
         is UShort -> JsonPrimitive(value.toInt())
         is ScTgi -> JsonArray(

@@ -1,6 +1,7 @@
 package com.github.caspervg.dbpfmcp.backend.scdbpf
 
 import com.github.caspervg.dbpfmcp.core.ExplainEntryRequest
+import com.github.caspervg.dbpfmcp.core.DecodeError
 import com.github.caspervg.dbpfmcp.core.ExplainEntryResult
 import com.github.caspervg.dbpfmcp.core.ExplanationField
 import com.github.caspervg.dbpfmcp.core.ExplanationRelationship
@@ -10,6 +11,8 @@ import com.github.caspervg.dbpfmcp.core.Tgi
 import com.github.caspervg.dbpfmcp.semantics.SC4TypeIds
 import com.github.caspervg.dbpfmcp.semantics.formatHex32
 import com.github.caspervg.dbpfmcp.semantics.kindForType
+import com.github.caspervg.dbpfmcp.semantics.resourceKeys
+import com.github.caspervg.dbpfmcp.semantics.resourceKeyWarnings
 import io.github.memo33.passera.unsigned.UInt
 import io.github.memo33.passera.unsigned.UShort
 import io.github.memo33.scdbpf.BufferedEntry
@@ -45,7 +48,7 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
         val entry = findEntry(dbpf, request.tgi)
         val tgi = tgiToDomain(entry.tgi())
         val kind = kindForType(tgi.type)
-        return when (kind) {
+        return try { when (kind) {
             KnownEntryKind.EXEMPLAR, KnownEntryKind.COHORT -> explainExemplarLike(request.path, entry, kind)
             KnownEntryKind.LTEXT -> explainLText(request.path, entry, tgi)
             KnownEntryKind.LUA -> explainLua(request.path, entry, tgi)
@@ -54,6 +57,8 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
             KnownEntryKind.FSH -> explainFsh(request.path, entry, tgi)
             KnownEntryKind.PNG -> explainNativeImage(request.path, entry, tgi)
             else -> explainRaw(request.path, entry, tgi, kind)
+        } } catch (exception: Exception) {
+            throw DecodeError("Failed to explain ${formatTgi(tgi)} in ${request.path}: ${exception.message}", exception)
         }
     }
 
@@ -86,6 +91,7 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
             }
         }
         val warnings = buildList {
+            addAll(resourceKeyWarnings(properties))
             if (parent != null) add("Parent cohort resolution is same-package only in read_exemplar/read_cohort; use resolveParent there for details.")
             if (resourceKeys.size == 12) add("Resource key list truncated at 12 entries.")
             if (transitRows.size == 12) add("Transit switch row list truncated at 12 rows.")
@@ -339,16 +345,6 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
 
     private fun propertyValues(properties: kotlin.collections.Map<Long, List<JsonElement>>, id: Long): List<JsonElement> =
         properties[id] ?: emptyList()
-
-    private fun resourceKeys(properties: kotlin.collections.Map<Long, List<JsonElement>>): List<Tgi> =
-        listOf(0x27812820L, 0x27812821L, 0x27812822L, 0x2781282AL, 0x27812832L, 0x27812840L, 0x27812841L, 0x27812843L, 0x27812844L, 0x27812845L)
-            .flatMap { id ->
-                propertyValues(properties, id)
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull() }
-                    .chunked(3)
-                    .filter { it.size == 3 }
-                    .map { Tgi(it[0], it[1], it[2]) }
-            }
 
     private fun transitSwitchRows(values: List<JsonElement>?): List<String> {
         val bytes = values.orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.and(0xFF) }

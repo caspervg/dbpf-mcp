@@ -70,14 +70,6 @@ private val exemplarTypeLabels = mapOf(
     0x0000002BL to "Graph Control",
 )
 
-private val resourceKeyPropertyIds = setOf(
-    0x27812820L,
-    0x27812821L,
-    0x27812822L,
-    0x2781282AL,
-    0x27812832L,
-)
-
 fun kindForType(type: Long): KnownEntryKind = knownTypeKinds[type] ?: KnownEntryKind.UNKNOWN
 
 fun propertyDefinition(propertyId: Long): PropertyDefinition? = PropertyRegistry.instance.propertyById(propertyId)
@@ -112,12 +104,13 @@ fun typesAreCompatible(actualType: String, expectedType: String?): Boolean? {
     return canonicalActual == canonicalExpected
 }
 
-fun decodePropertyValue(propertyId: Long, values: List<JsonElement>): DecodedPropertyModel? {
+fun decodePropertyValue(propertyId: Long, values: List<JsonElement>, actualType: String? = null): DecodedPropertyModel? {
     val property = describeProperty(propertyId) ?: return null
     val decodedValues = values.mapIndexed { index, raw ->
-        decodeValue(index, raw, canonicalPropertyType(property.type), propertyId)
+        decodeValue(index, raw, canonicalPropertyType(actualType ?: property.type), propertyId)
     }
-    val semanticInterpretation = semanticInterpretation(propertyId, decodedValues)
+    val semanticInterpretation = if (actualType != null && typesAreCompatible(actualType, property.type) == false) null
+        else semanticInterpretation(propertyId, decodedValues)
     return DecodedPropertyModel(
         property = property,
         values = decodedValues,
@@ -172,7 +165,7 @@ private fun decodeValue(index: Int, raw: JsonElement, expectedType: String?, pro
         )
     }
     "Float32" -> {
-        val doubleValue = raw.jsonPrimitive.doubleOrNull
+        val doubleValue = raw.jsonPrimitive.doubleOrNull?.takeIf(Double::isFinite)
             ?: throw InputError("Value at index $index is not a valid Float32: ${raw.jsonPrimitive.content}")
         DecodedPropertyValue(
             index = index,
@@ -229,21 +222,5 @@ private fun semanticInterpretation(
             put("label", exemplarTypeLabels[value] ?: "Unknown")
         }
     }
-    if (propertyId in resourceKeyPropertyIds && values.size >= 3 && values.size % 3 == 0) {
-        val keys = values.chunked(3).map { chunk ->
-            val type = chunk[0].decimal ?: 0L
-            val group = chunk[1].decimal ?: 0L
-            val instance = chunk[2].decimal ?: 0L
-            buildJsonObject {
-                put("tgi", buildJsonObject {
-                    put("type", formatHex32(type))
-                    put("group", formatHex32(group))
-                    put("instance", formatHex32(instance))
-                })
-                put("kind", kindForType(type).name)
-            }
-        }
-        return "resourceKeyList" to kotlinx.serialization.json.JsonArray(keys)
-    }
-    return null
+    return decodeResourceKey(propertyId, values.map { it.normalized })?.let { "resourceKey" to it.interpretation }
 }
