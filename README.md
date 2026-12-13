@@ -18,32 +18,60 @@ The server uses the `backend-scdbpf` adapter and runs over MCP stdio.
 2. Download `dbpf-mcp-<version>.zip` from [Releases](https://github.com/caspervg/dbpf-mcp/releases) and unzip it to a folder of your choice. Optionally [verify the download](#verify-a-release-download).
 3. Add the server to your MCP client. The command is the launcher in the `bin` folder: `bin\mcp-server.bat` on Windows, `bin/mcp-server` on Linux and macOS.
 
-Most agent CLIs add a stdio server with one command. Each command below adds the server for all your projects. Replace the path with your own:
+The examples below install release `v0.2.0` to a `dbpf-mcp` folder in your home folder. Change `VERSION` to the newest release.
 
-```sh
-# Claude Code
-claude mcp add --scope user dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
-# Codex
-codex mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
-# GitHub Copilot CLI
-copilot mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
-# pi
-pi mcp add dbpf -- "C:\path\to\dbpf-mcp\bin\mcp-server.bat"
+### Windows (PowerShell)
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JRE
+
+$VERSION = "v0.2.0"
+Invoke-WebRequest "https://github.com/caspervg/dbpf-mcp/releases/download/$VERSION/dbpf-mcp-$VERSION.zip" -OutFile dbpf-mcp.zip
+Expand-Archive dbpf-mcp.zip -DestinationPath "$HOME\dbpf-mcp"
+
+claude mcp add --scope user dbpf -- "$HOME\dbpf-mcp\bin\mcp-server.bat"
 ```
 
-For a client with a JSON config, such as Claude Desktop:
+### Linux and macOS
+
+```sh
+# macOS: brew install --cask temurin@21
+# Debian or Ubuntu: sudo apt install openjdk-21-jre-headless unzip
+
+VERSION=v0.2.0
+curl -LO "https://github.com/caspervg/dbpf-mcp/releases/download/$VERSION/dbpf-mcp-$VERSION.zip"
+unzip "dbpf-mcp-$VERSION.zip" -d "$HOME/dbpf-mcp"
+
+claude mcp add --scope user dbpf -- "$HOME/dbpf-mcp/bin/mcp-server"
+```
+
+### Other MCP clients
+
+The last line of each example adds the server to Claude Code. Other agent CLIs use the same form. Each command adds the server for all your projects:
+
+```sh
+codex mcp add dbpf -- <launcher>
+copilot mcp add dbpf -- <launcher>
+pi mcp add dbpf -- <launcher>
+```
+
+Replace `<launcher>` with the full path of `bin\mcp-server.bat` or `bin/mcp-server`.
+
+For a client with a JSON config, such as Claude Desktop, set `command` to the full path of the launcher. In JSON, write each `\` as `\\`:
 
 ```json
 {
   "mcpServers": {
     "dbpf": {
-      "command": "C:\\path\\to\\dbpf-mcp\\bin\\mcp-server.bat"
+      "command": "C:\\Users\\you\\dbpf-mcp\\bin\\mcp-server.bat"
     }
   }
 }
 ```
 
-Restart the client. Then ask it about a package, for example "Inspect `C:\...\Plugins\MyLot.SC4Lot`". See [Basic use](#basic-use) for the usual workflow.
+On Linux or macOS, the command is for example `/home/you/dbpf-mcp/bin/mcp-server`.
+
+Restart the client. Then ask it about a package, for example "Inspect `Plugins/MyLot.SC4Lot`". See [Basic use](#basic-use) for the usual workflow.
 
 ### Verify a release download
 
