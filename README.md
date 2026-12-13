@@ -12,6 +12,77 @@
 
 The server uses the `backend-scdbpf` adapter and runs over MCP stdio.
 
+## Install and use
+
+1. Install Java 21 or newer, for example [Temurin](https://adoptium.net/). The launcher uses `JAVA_HOME`, or else `java` on the `PATH`.
+2. Download `dbpf-mcp-<version>.zip` from [Releases](https://github.com/caspervg/dbpf-mcp/releases) and unzip it to a folder of your choice. Optionally [verify the download](#verify-a-release-download).
+3. Add the server to your MCP client. The command is the launcher in the `bin` folder: `bin\mcp-server.bat` on Windows, `bin/mcp-server` on Linux and macOS.
+
+The examples below install release `v0.2.0` to a `dbpf-mcp` folder in your home folder. Change `VERSION` to the newest release.
+
+### Windows (PowerShell)
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JRE
+
+$VERSION = "v0.2.0"
+Invoke-WebRequest "https://github.com/caspervg/dbpf-mcp/releases/download/$VERSION/dbpf-mcp-$VERSION.zip" -OutFile dbpf-mcp.zip
+Expand-Archive dbpf-mcp.zip -DestinationPath "$HOME\dbpf-mcp"
+
+claude mcp add --scope user dbpf -- "$HOME\dbpf-mcp\bin\mcp-server.bat"
+```
+
+### Linux and macOS
+
+```sh
+# macOS: brew install --cask temurin@21
+# Debian or Ubuntu: sudo apt install openjdk-21-jre-headless unzip
+
+VERSION=v0.2.0
+curl -LO "https://github.com/caspervg/dbpf-mcp/releases/download/$VERSION/dbpf-mcp-$VERSION.zip"
+unzip "dbpf-mcp-$VERSION.zip" -d "$HOME/dbpf-mcp"
+
+claude mcp add --scope user dbpf -- "$HOME/dbpf-mcp/bin/mcp-server"
+```
+
+### Other MCP clients
+
+The last line of each example adds the server to Claude Code. Other agent CLIs use the same form. Each command adds the server for all your projects:
+
+```sh
+codex mcp add dbpf -- <launcher>
+copilot mcp add dbpf -- <launcher>
+pi mcp add dbpf -- <launcher>
+```
+
+Replace `<launcher>` with the full path of `bin\mcp-server.bat` or `bin/mcp-server`.
+
+For a client with a JSON config, such as Claude Desktop, set `command` to the full path of the launcher. In JSON, write each `\` as `\\`:
+
+```json
+{
+  "mcpServers": {
+    "dbpf": {
+      "command": "C:\\Users\\you\\dbpf-mcp\\bin\\mcp-server.bat"
+    }
+  }
+}
+```
+
+On Linux or macOS, the command is for example `/home/you/dbpf-mcp/bin/mcp-server`.
+
+Restart the client. Then ask it about a package, for example "Inspect `Plugins/MyLot.SC4Lot`". See [Basic use](#basic-use) for the usual workflow.
+
+### Verify a release download
+
+Each release ZIP has a provenance attestation. It proves that GitHub Actions built the ZIP from this repository, with [memo33/sc4-dll-actions](https://github.com/memo33/sc4-dll-actions). To check a download, run:
+
+```sh
+gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions --signer-digest a2b19afc2acfaf78bc23191c019955022725e514
+```
+
+The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
+
 ## Features
 
 ### Read
@@ -145,7 +216,9 @@ Export and then build gives the same entries. Tests:
 - `integration-tests`: end-to-end and snapshot tests.
 - `vendor/sc4-properties`: Git submodule with the source data of the SC4 property registry.
 
-## Requirements
+## Build requirements
+
+To build from source instead of using a release:
 
 - JDK 21 or a compatible Java toolchain.
 - The Gradle wrapper of this repository.
@@ -178,19 +251,9 @@ The build writes this launcher:
 mcp-server/build/install/mcp-server/bin/mcp-server
 ```
 
-## Verify a release download
+## Client setup for a source build
 
-Each release ZIP has a provenance attestation. It proves that GitHub Actions built the ZIP from this repository, with [memo33/sc4-dll-actions](https://github.com/memo33/sc4-dll-actions). To check a download, run:
-
-```sh
-gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions --signer-digest a2b19afc2acfaf78bc23191c019955022725e514
-```
-
-The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
-
-## Client setup
-
-For a stdio MCP client, set the command to the installed launcher:
+For a stdio MCP client, set the command to the launcher of your build:
 
 ```json
 {
