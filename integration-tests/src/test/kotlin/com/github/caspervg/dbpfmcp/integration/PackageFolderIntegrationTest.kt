@@ -53,6 +53,43 @@ class PackageFolderIntegrationTest {
         "EQZT####\nParentCohort=Key:{0x00000000,0x00000000,0x00000000}\nPropCount=0x00000000\n".toByteArray()
 
     @Test
+    fun `exemplars with non-ASCII strings or NaN go out raw`() {
+        // Binary exemplar with one property: id, value type, key type, one unused byte, then the value.
+        fun binaryExemplar(valueType: Int, keyType: Int, value: ByteArray): ByteArray {
+            val buffer = java.nio.ByteBuffer.allocate(8 + 16 + 9 + value.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            buffer.put("EQZB1###".toByteArray()).putInt(0).putInt(0).putInt(0).putInt(1)
+            buffer.putInt(0x20).putShort(valueType.toShort()).putShort(keyType.toShort()).put(0).put(value)
+            return buffer.array()
+        }
+        val name = byteArrayOf(4, 0, 0, 0) + byteArrayOf('C'.code.toByte(), 'a'.code.toByte(), 'f'.code.toByte(), 0xE9.toByte())
+        val nonAscii = Tgi(0x6534284AL, 0xA9C2C209L, 0x00000010L) to binaryExemplar(0x0C00, 0x80, name)
+        val nan = Tgi(0x6534284AL, 0xA9C2C209L, 0x00000011L) to binaryExemplar(
+            0x0900, 0x00, java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(Float.NaN).array(),
+        )
+        val source = tempDir.resolve("odd.dat")
+        adapter.writeRawEntries(
+            WriteRawEntriesRequest(
+                source.toString(),
+                listOf(nonAscii, nan).map { (tgi, bytes) -> RawWriteEntry(tgi, Base64.getEncoder().encodeToString(bytes)) },
+            ),
+        )
+
+        // Both decode as exemplars. Only the text form cannot hold them.
+        listOf(nonAscii, nan).forEach { (tgi, _) ->
+            val read = adapter.readExemplar(ReadExemplarRequest(source.toString(), tgi))
+            assertEquals(listOf(0x20L), read.properties.map { it.id })
+        }
+
+        val folder = tempDir.resolve("odd")
+        val export = adapter.exportPackageToFolder(ExportPackageToFolderRequest(source.toString(), folder.toString()))
+        assertEquals(0, export.textExemplarCount, export.warnings.toString())
+        assertEquals(2, export.rawCount)
+        assertTrue(export.warnings.any { it.contains("6534284A-A9C2C209-00000010") && it.contains("6534284A-A9C2C209-00000011") })
+        assertContentEquals(nonAscii.second, Files.readAllBytes(folder.resolve("Exemplar/Exemplar (0xA9C2C209-0x00000010).bin")))
+        assertContentEquals(nan.second, Files.readAllBytes(folder.resolve("Exemplar/Exemplar (0xA9C2C209-0x00000011).bin")))
+    }
+
+    @Test
     fun `export then build gives the same entries`() {
         val source = writeFixturePackage()
         val folder = tempDir.resolve("src")
