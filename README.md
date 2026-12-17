@@ -10,7 +10,7 @@
 - Show which copy of a TGI wins in a Plugins folder.
 - Keep a package as text files in git.
 
-The server uses the `backend-scdbpf` adapter and runs over MCP stdio.
+The server uses the `backend-scdbpf` adapter and runs over MCP stdio. By default it runs in [code mode](#code-mode): the client gets three tools, and scripts call the other tools.
 
 ## Install and use
 
@@ -82,6 +82,28 @@ gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-sel
 ```
 
 The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
+
+## Code mode
+
+By default, the server has only three tools:
+
+- `search` finds tools by name or by words, and returns their TypeScript signatures: the argument and result types. An empty query lists all tool names.
+- `execute` runs a JavaScript script in a QuickJS sandbox. The script calls the tools as functions, for example `dbpf.read_exemplar({path, tgi})`, and returns only the data that it selects.
+- `execute_write` does the same, but the script can also call the tools that write files. So a client can ask for approval before each script that writes.
+
+A script is the body of an async function. Tool calls are synchronous. The result has the returned value and the `console.log` output. A failed script returns the error and its line number.
+
+```js
+const path = "C:/Plugins/640-government.dat";
+const list = dbpf.list_entries({path, kindFilter: "EXEMPLAR"});
+return list.entries.map(e => dbpf.read_exemplar({path, ...e.tgi}).exemplarName);
+```
+
+For the 33 exemplars of one package, a script that returns the name and the exemplar type of each returns 2 KB. The 33 `read_exemplar` results together are 440 KB.
+
+Each script has these limits: 30 s of script time (time in tool calls is not counted), 256 MB of memory, 200 tool calls and 64 KB of returned JSON. The sandbox has no file or network access of its own, but a script can read and write the same files as the tools.
+
+To get one MCP tool for each dbpf tool, set `DBPF_MCP_CODEMODE=off`. Do this in clients that have their own code mode, such as Claude Code with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`.
 
 ## Features
 
@@ -191,6 +213,8 @@ Export and then build gives the same entries. Tests:
 - `read_cursor`: read a mouse cursor (type `0xAA5C3144`). It is a Windows `.cur` file. The group is the bit depth that the game loads it for (1, 4, 8 or 32), and the instance is the cursor ID. The result gives the size, colour count, hotspot and bitmap header of each image.
 
 ## Tool reference
+
+In code mode, scripts call these tools as `dbpf.<tool>(args)`.
 
 | Area | Tools |
 |---|---|
@@ -332,6 +356,7 @@ Exemplar patches follow `SC4ResourceLoadingHooks.dll`: only the winning copy of 
 ## Environment variables
 
 - `DBPF_MCP_INDEX_DIR`: the folder for the `index_plugins` JSONL files. The default is `.cache/dbpf-mcp/indexes` in Java's `user.home`. On Windows that is `C:\Users\<you>\.cache\dbpf-mcp\indexes`, on macOS and Linux `~/.cache/dbpf-mcp/indexes`.
+- `DBPF_MCP_CODEMODE`: `on` (default) or `off`. `off` gives one MCP tool for each dbpf tool instead of [code mode](#code-mode).
 - `JAVA_HOME`: the JDK for Gradle and the installed launcher. Use a JDK that is compatible with JDK 21.
 - `JAVA_OPTS`: JVM options for the installed launcher (optional).
 - `GRADLE_OPTS`: JVM options when you start the server through Gradle (optional).

@@ -12,6 +12,7 @@ jsquish = "2.1.0"
 junit = "5.13.4"
 ksoup = "0.2.5"
 parboiled = "1.3.1"
+quickjs4j = "0.2.0"
 mcpKotlinSdk = "0.7.7"
 scdbpf = "0.3.1"
 slf4j = "2.0.17"
@@ -28,6 +29,7 @@ junitBom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter" }
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
 mcpKotlinSdkServer = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcpKotlinSdk" }
+quickjs4jCore = { module = "io.roastedroot:quickjs4j-core", version.ref = "quickjs4j" }
 parboiledScala = { module = "org.parboiled:parboiled-scala_2.13", version.ref = "parboiled" }
 scdbpf = { module = "io.github.memo33:scdbpf_3", version.ref = "scdbpf" }
 slf4jSimple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }

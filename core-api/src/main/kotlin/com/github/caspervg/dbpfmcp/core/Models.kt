@@ -1,13 +1,28 @@
 package com.github.caspervg.dbpfmcp.core
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonElement
+
+/** A 32-bit ID as 8 hex digits, for example "6534284A". Without it, kotlinx writes the Long as a decimal number. */
+object Hex32Serializer : KSerializer<Long> {
+    override val descriptor = PrimitiveSerialDescriptor("Hex32", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: Long) = encoder.encodeString("%08X".format(value))
+
+    override fun deserialize(decoder: Decoder): Long =
+        decoder.decodeString().removePrefix("0x").removePrefix("0X").toULong(16).toLong()
+}
 
 @Serializable
 data class Tgi(
-    val type: Long,
-    val group: Long,
-    val instance: Long,
+    @Serializable(with = Hex32Serializer::class) val type: Long,
+    @Serializable(with = Hex32Serializer::class) val group: Long,
+    @Serializable(with = Hex32Serializer::class) val instance: Long,
 ) {
     /** The form the tools accept, so a TGI in an error message can go straight back into a call. */
     override fun toString(): String = "%08X-%08X-%08X".format(type, group, instance)
@@ -41,7 +56,7 @@ data class EntrySummary(
 
 @Serializable
 data class ExemplarProperty(
-    val id: Long,
+    @Serializable(with = Hex32Serializer::class) val id: Long,
     val name: String? = null,
     val valueType: String,
     val expectedType: String? = null,
@@ -318,7 +333,7 @@ data class TgiCopy(
 
 @Serializable
 data class PatchedProperty(
-    val id: Long,
+    @Serializable(with = Hex32Serializer::class) val id: Long,
     val name: String? = null,
 )
 
@@ -341,6 +356,7 @@ data class ResolveTgiResult(
     val winner: TgiCopy? = null,
     val patches: List<ExemplarPatchRef>,
     val warnings: List<String>,
+    val copyCount: Int = copies.size,
 )
 
 @Serializable
@@ -574,7 +590,7 @@ data class PatchExemplarRequest(
 
 @Serializable
 data class PropertyChange(
-    val id: Long,
+    @Serializable(with = Hex32Serializer::class) val id: Long,
     val name: String?,
     /** added, changed or removed */
     val change: String,
@@ -897,7 +913,7 @@ data class ExportedFileModel(
 
 @Serializable
 data class PropertyDescription(
-    val id: Long,
+    @Serializable(with = Hex32Serializer::class) val id: Long,
     val name: String,
     val type: String? = null,
     val description: String? = null,

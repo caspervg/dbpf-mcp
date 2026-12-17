@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.bundles.common)
     implementation(libs.kotlinReflect)
     implementation(libs.mcpKotlinSdkServer)
+    implementation(libs.quickjs4jCore)
     implementation(platform("io.ktor:ktor-bom:3.2.3"))
     implementation("io.ktor:ktor-server-core")
     implementation("io.ktor:ktor-server-sse")
