@@ -232,6 +232,11 @@ class ScdbpfAdapterIntegrationTest {
         )
         assertEquals("Exemplar Name", propertyDescription.name)
 
+        val lotSize = adapter.findProperties(com.github.caspervg.dbpfmcp.core.FindPropertiesRequest("lotconfig SIZE"))
+        assertEquals(listOf(0x88EDC790L), lotSize.properties.filter { it.name == "LotConfigPropertySize" }.map { it.id })
+        assertEquals(lotSize.total, lotSize.properties.size)
+        assertEquals(2, adapter.findProperties(com.github.caspervg.dbpfmcp.core.FindPropertiesRequest("", limit = 2)).properties.size)
+
         val packageSummary = adapter.summarizePackage(SummarizePackageRequest(path = packagePath.toString()))
         assertEquals(4, packageSummary.entryCount)
         assertEquals(true, packageSummary.countsByKind.any { it.kind == com.github.caspervg.dbpfmcp.core.KnownEntryKind.EXEMPLAR && it.count == 1 })
@@ -663,6 +668,7 @@ class ScdbpfAdapterIntegrationTest {
         assertEquals("Written Exemplar", exemplarResult.exemplarName)
         val multiProp = exemplarResult.properties.first { it.id == 0x27812820L }
         assertEquals(3, multiProp.values.size)
+        assertEquals(listOf(kotlinx.serialization.json.JsonPrimitive(11L)), exemplarResult.properties.first { it.id == 0x10L }.values)
 
         val cohortResult = adapter.readCohort(ReadCohortRequest(path = outputPath.toString(), tgi = cohortTgi))
         assertEquals("Written Cohort", cohortResult.cohortName)

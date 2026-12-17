@@ -7,10 +7,11 @@ import kotlin.test.assertTrue
 
 class PropertyRegistryTest {
     @Test
-    fun `bundled tropod registry loads expected properties`() {
+    fun `bundled registry loads expected properties`() {
         val registry = PropertyRegistry.instance
 
-        assertTrue(registry.size > 1000)
+        assertTrue(registry.size > 1400)
+        assertEquals("Uint8", registry.propertyById(0x88EDC790)?.type) // LotConfigPropertySize
 
         val exemplarName = registry.propertyById(0x00000020)
         assertNotNull(exemplarName)

@@ -10,7 +10,7 @@
 - Show which copy of a TGI wins in a Plugins folder.
 - Keep a package as text files in git.
 
-The server uses the `backend-scdbpf` adapter and runs over MCP stdio.
+The server uses the `backend-scdbpf` adapter and runs over MCP stdio. By default it runs in [code mode](#code-mode): the client gets three tools, and scripts call the other tools.
 
 ## Install and use
 
@@ -83,6 +83,30 @@ gh attestation verify dbpf-mcp-<version>.zip --repo caspervg/dbpf-mcp --deny-sel
 
 The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attestations.
 
+## Code mode
+
+By default, the server has only three tools:
+
+- `search` finds tools by name or by words, and returns their TypeScript signatures: the argument and result types. An empty query lists all tool names.
+- `execute` runs a JavaScript script in a QuickJS sandbox. The script calls the tools as functions, for example `dbpf.read_exemplar({path, tgi})`, and returns only the data that it selects.
+- `execute_write` does the same, but the script can also call the tools that write files. So a client can ask for approval before each script that writes.
+
+A script is the body of an async function. The server also accepts one function such as `async () => { ... }`, and code in a Markdown fence. Tool calls are synchronous. The result has the returned value and the `console.log` output. A failed script returns the error and its line number.
+
+```js
+const path = "C:/Plugins/640-government.dat";
+const list = dbpf.list_entries({path, kindFilter: "EXEMPLAR"});
+return list.entries.map(e => dbpf.read_exemplar({path, ...e.tgi}).exemplarName);
+```
+
+For the 33 exemplars of one package, a script that returns the name and the exemplar type of each returns 2 KB. The 33 `read_exemplar` results together are 440 KB.
+
+Each script has these limits: 50 s in all (time in tool calls included), 256 MB of memory and 64 KB of returned JSON. The server stops a script only between tool calls, so a write is never cut off. The sandbox has no file or network access of its own, but a script can read and write the same files as the tools.
+
+The server writes each script, its tool calls and its result to `~/.cache/dbpf-mcp/scripts/`, one `.js` file per script. It keeps the last 100. Open these files to see what a client ran.
+
+To get one MCP tool for each dbpf tool, set `DBPF_MCP_CODEMODE=off`. Do this in clients that have their own code mode, such as Claude Code with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`.
+
 ## Features
 
 ### Read
@@ -104,7 +128,7 @@ The attestations are also listed at https://github.com/caspervg/dbpf-mcp/attesta
   - A night view. The renderer dims the light, then draws the night textures (instance + `0x8000`) at full brightness, as the game's decal layer does.
   - For RKT1 families, the entry that the game uses for each view.
 - Export one frame of an S3D model as Wavefront OBJ with an MTL file and PNG textures (`export_s3d_obj`), for Blender and other 3D tools.
-- Decode one exemplar property value (`decode_property_value`). Describe a property from the bundled registry (`describe_property`).
+- Decode one exemplar property value (`decode_property_value`). Describe a property from the bundled registry (`describe_property`). Find property IDs by words in their name (`find_properties`).
 - Explain one entry in short SC4 terms (`explain_entry`).
 - Read any entry as raw bytes with previews (`read_raw_entry`). Decode a QFS/RefPack payload from base64 (`decode_qfs`).
 - Read a Network INI resource from a package by TGI (`read_ini`), also when it is QFS-compressed, for example `00000000-8A5971C5-8A5993B9`.
@@ -192,11 +216,13 @@ Export and then build gives the same entries. Tests:
 
 ## Tool reference
 
+In code mode, scripts call these tools as `dbpf.<tool>(args)`.
+
 | Area | Tools |
 |---|---|
 | Packages & index | `list_entries`, `summarize_package`, `inspect_package`, `explain_entry`, `index_plugins`, `index_status`, `search_index`, `resolve_tgi` |
 | Exemplars & cohorts | `read_exemplar`, `read_cohort`, `read_exemplar_text`, `read_cohort_text`, `export_exemplar_text`, `export_cohort_text`, `write_exemplars`, `patch_exemplar` |
-| Properties | `describe_property`, `decode_property_value` |
+| Properties | `describe_property`, `find_properties`, `decode_property_value` |
 | Text & Lua | `read_ltext`, `write_ltext`, `read_lua`, `export_lua_text`, `write_lua_entry` |
 | SC4PATHS | `read_sc4paths`, `read_sc4paths_text`, `export_sc4paths_text`, `export_sc4paths_json` |
 | Models | `read_s3d`, `transform_s3d`, `build_s3d`, `edit_s3d`, `render_s3d_png`, `export_s3d_obj` |
@@ -214,7 +240,7 @@ Export and then build gives the same entries. Tests:
 - `backend-scdbpf`: the active implementation, on top of scdbpf.
 - `mcp-server`: the entry point of the stdio MCP server.
 - `integration-tests`: end-to-end and snapshot tests.
-- `vendor/sc4-properties`: Git submodule with the source data of the SC4 property registry.
+- `vendor/sc4-properties`: Git submodule with the source data of the SC4 property registry. The server uses its `new_properties.xml`.
 
 ## Build requirements
 
@@ -332,6 +358,7 @@ Exemplar patches follow `SC4ResourceLoadingHooks.dll`: only the winning copy of 
 ## Environment variables
 
 - `DBPF_MCP_INDEX_DIR`: the folder for the `index_plugins` JSONL files. The default is `.cache/dbpf-mcp/indexes` in Java's `user.home`. On Windows that is `C:\Users\<you>\.cache\dbpf-mcp\indexes`, on macOS and Linux `~/.cache/dbpf-mcp/indexes`.
+- `DBPF_MCP_CODEMODE`: `on` (default) or `off`. `off` gives one MCP tool for each dbpf tool instead of [code mode](#code-mode).
 - `JAVA_HOME`: the JDK for Gradle and the installed launcher. Use a JDK that is compatible with JDK 21.
 - `JAVA_OPTS`: JVM options for the installed launcher (optional).
 - `GRADLE_OPTS`: JVM options when you start the server through Gradle (optional).

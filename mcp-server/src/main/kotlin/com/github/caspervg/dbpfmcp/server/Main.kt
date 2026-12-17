@@ -1,137 +1,154 @@
 package com.github.caspervg.dbpfmcp.server
 
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.double
-import com.github.caspervg.dbpfmcp.core.BuildS3dRequest
-import com.github.caspervg.dbpfmcp.core.EditS3dRequest
-import com.github.caspervg.dbpfmcp.core.RenderS3dRequest
-import com.github.caspervg.dbpfmcp.core.RenderS3dResult
-import com.github.caspervg.dbpfmcp.core.ExportS3dObjRequest
-import com.github.caspervg.dbpfmcp.core.ExportS3dObjResult
-import com.github.caspervg.dbpfmcp.core.WriteS3dResult
-import com.github.caspervg.dbpfmcp.core.S3dVariants
-import com.github.caspervg.dbpfmcp.core.S3dOutputOptions
-import com.github.caspervg.dbpfmcp.core.S3dModelSpec
-import com.github.caspervg.dbpfmcp.core.S3dPropExemplarSpec
-import com.github.caspervg.dbpfmcp.core.S3dEditOp
-import com.github.caspervg.dbpfmcp.core.S3dSceneModel
 import com.github.caspervg.dbpfmcp.backend.scdbpf.ScdbpfAdapter
-import com.github.caspervg.dbpfmcp.core.DecodeQfsRequest
-import com.github.caspervg.dbpfmcp.core.DecodePropertyValueRequest
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderRequest
+import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderResult
+import com.github.caspervg.dbpfmcp.core.BuildS3dRequest
+import com.github.caspervg.dbpfmcp.core.CheckRul2Request
+import com.github.caspervg.dbpfmcp.core.CheckRul2Result
+import com.github.caspervg.dbpfmcp.core.CohortModel
+import com.github.caspervg.dbpfmcp.core.CursorModel
 import com.github.caspervg.dbpfmcp.core.DbpfException
-import com.github.caspervg.dbpfmcp.core.ExemplarProperty
+import com.github.caspervg.dbpfmcp.core.DecodedPropertyModel
+import com.github.caspervg.dbpfmcp.core.DecodePropertyValueRequest
+import com.github.caspervg.dbpfmcp.core.DecodeQfsRequest
+import com.github.caspervg.dbpfmcp.core.EditS3dRequest
+import com.github.caspervg.dbpfmcp.core.ExemplarModel
 import com.github.caspervg.dbpfmcp.core.ExemplarPropertyInput
 import com.github.caspervg.dbpfmcp.core.ExemplarWriteEntry
-import com.github.caspervg.dbpfmcp.core.ExportedFileModel
+import com.github.caspervg.dbpfmcp.core.ExplainEntryRequest
+import com.github.caspervg.dbpfmcp.core.ExplainEntryResult
 import com.github.caspervg.dbpfmcp.core.ExportCohortTextRequest
+import com.github.caspervg.dbpfmcp.core.ExportedFileModel
 import com.github.caspervg.dbpfmcp.core.ExportExemplarTextRequest
 import com.github.caspervg.dbpfmcp.core.ExportFshPngRequest
 import com.github.caspervg.dbpfmcp.core.ExportLuaTextRequest
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderRequest
+import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderResult
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjRequest
+import com.github.caspervg.dbpfmcp.core.ExportS3dObjResult
 import com.github.caspervg.dbpfmcp.core.ExportSC4PathsJsonRequest
 import com.github.caspervg.dbpfmcp.core.ExportSC4PathsTextRequest
-import com.github.caspervg.dbpfmcp.core.ExplainEntryRequest
-import com.github.caspervg.dbpfmcp.core.ExplainEntryResult
+import com.github.caspervg.dbpfmcp.core.FindPropertiesRequest
+import com.github.caspervg.dbpfmcp.core.FindPropertiesResult
+import com.github.caspervg.dbpfmcp.core.FshElementInput
+import com.github.caspervg.dbpfmcp.core.FshModel
+import com.github.caspervg.dbpfmcp.core.FshWriteEntry
+import com.github.caspervg.dbpfmcp.core.ImageEntryModel
 import com.github.caspervg.dbpfmcp.core.IndexPluginsRequest
+import com.github.caspervg.dbpfmcp.core.IndexPluginsResult
 import com.github.caspervg.dbpfmcp.core.IndexStatusRequest
-import com.github.caspervg.dbpfmcp.core.InspectPackageRequest
+import com.github.caspervg.dbpfmcp.core.IndexStatusResult
 import com.github.caspervg.dbpfmcp.core.InputError
+import com.github.caspervg.dbpfmcp.core.InspectPackageRequest
+import com.github.caspervg.dbpfmcp.core.InspectPackageResult
+import com.github.caspervg.dbpfmcp.core.KeyCfgModel
 import com.github.caspervg.dbpfmcp.core.KnownEntryKind
 import com.github.caspervg.dbpfmcp.core.ListEntriesRequest
-import com.github.caspervg.dbpfmcp.core.ParentChainItem
+import com.github.caspervg.dbpfmcp.core.ListEntriesResult
+import com.github.caspervg.dbpfmcp.core.LTextModel
+import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
+import com.github.caspervg.dbpfmcp.core.LuaModel
+import com.github.caspervg.dbpfmcp.core.PackageSummary
+import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
+import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
+import com.github.caspervg.dbpfmcp.core.PropertyDescription
+import com.github.caspervg.dbpfmcp.core.QfsDecodedModel
+import com.github.caspervg.dbpfmcp.core.RawEntryModel
+import com.github.caspervg.dbpfmcp.core.RawWriteEntry
 import com.github.caspervg.dbpfmcp.core.ReadCohortRequest
 import com.github.caspervg.dbpfmcp.core.ReadCohortTextRequest
+import com.github.caspervg.dbpfmcp.core.ReadCursorRequest
 import com.github.caspervg.dbpfmcp.core.ReadExemplarRequest
 import com.github.caspervg.dbpfmcp.core.ReadExemplarTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadFshRequest
 import com.github.caspervg.dbpfmcp.core.ReadImageEntryRequest
-import com.github.caspervg.dbpfmcp.core.CursorModel
-import com.github.caspervg.dbpfmcp.core.KeyCfgModel
-import com.github.caspervg.dbpfmcp.core.ReadCursorRequest
+import com.github.caspervg.dbpfmcp.core.ReadIniRequest
+import com.github.caspervg.dbpfmcp.core.ReadIniResult
 import com.github.caspervg.dbpfmcp.core.ReadKeyCfgRequest
 import com.github.caspervg.dbpfmcp.core.ReadLTextRequest
 import com.github.caspervg.dbpfmcp.core.ReadLuaRequest
 import com.github.caspervg.dbpfmcp.core.ReadRawEntryRequest
-import com.github.caspervg.dbpfmcp.core.ResolveTgiRequest
-import com.github.caspervg.dbpfmcp.core.ResolveTgiResult
-import com.github.caspervg.dbpfmcp.core.TgiCopy
-import com.github.caspervg.dbpfmcp.core.ReadS3dRequest
-import com.github.caspervg.dbpfmcp.core.S3dBounds
-import com.github.caspervg.dbpfmcp.core.S3dPivot
-import com.github.caspervg.dbpfmcp.core.S3dVector
-import com.github.caspervg.dbpfmcp.core.TransformS3dRequest
-import com.github.caspervg.dbpfmcp.core.TransformS3dResult
-import com.github.caspervg.dbpfmcp.core.ReadSC4PathsRequest
-import com.github.caspervg.dbpfmcp.core.SearchIndexRequest
-import com.github.caspervg.dbpfmcp.core.SummarizePackageRequest
-import com.github.caspervg.dbpfmcp.core.Tgi
-import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
-import com.github.caspervg.dbpfmcp.core.WriteLuaEntryResult
-import com.github.caspervg.dbpfmcp.core.PatchExemplarRequest
-import com.github.caspervg.dbpfmcp.core.PatchExemplarResult
-import com.github.caspervg.dbpfmcp.core.CheckRul2Request
-import com.github.caspervg.dbpfmcp.core.CheckRul2Result
 import com.github.caspervg.dbpfmcp.core.ReadRul0Request
 import com.github.caspervg.dbpfmcp.core.ReadRul0Result
 import com.github.caspervg.dbpfmcp.core.ReadRulLinesRequest
 import com.github.caspervg.dbpfmcp.core.ReadRulLinesResult
+import com.github.caspervg.dbpfmcp.core.ReadS3dRequest
+import com.github.caspervg.dbpfmcp.core.ReadSC4PathsRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dRequest
+import com.github.caspervg.dbpfmcp.core.RenderS3dResult
+import com.github.caspervg.dbpfmcp.core.ResolveTgiRequest
+import com.github.caspervg.dbpfmcp.core.ResolveTgiResult
+import com.github.caspervg.dbpfmcp.core.S3dEditOp
+import com.github.caspervg.dbpfmcp.core.S3dModel
+import com.github.caspervg.dbpfmcp.core.S3dModelSpec
+import com.github.caspervg.dbpfmcp.core.S3dOutputOptions
+import com.github.caspervg.dbpfmcp.core.S3dPivot
+import com.github.caspervg.dbpfmcp.core.S3dPropExemplarSpec
+import com.github.caspervg.dbpfmcp.core.S3dSceneModel
+import com.github.caspervg.dbpfmcp.core.S3dVariants
+import com.github.caspervg.dbpfmcp.core.S3dVector
+import com.github.caspervg.dbpfmcp.core.SC4PathsModel
+import com.github.caspervg.dbpfmcp.core.SearchIndexRequest
+import com.github.caspervg.dbpfmcp.core.SearchIndexResult
 import com.github.caspervg.dbpfmcp.core.SearchRulRequest
 import com.github.caspervg.dbpfmcp.core.SearchRulResult
+import com.github.caspervg.dbpfmcp.core.SummarizePackageRequest
+import com.github.caspervg.dbpfmcp.core.TextEntryModel
+import com.github.caspervg.dbpfmcp.core.Tgi
+import com.github.caspervg.dbpfmcp.core.TransformS3dRequest
+import com.github.caspervg.dbpfmcp.core.TransformS3dResult
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsRequest
 import com.github.caspervg.dbpfmcp.core.WriteExemplarsResult
-import com.github.caspervg.dbpfmcp.core.LTextWriteEntry
-import com.github.caspervg.dbpfmcp.core.WriteLTextRequest
-import com.github.caspervg.dbpfmcp.core.WriteLTextResult
-import com.github.caspervg.dbpfmcp.core.FshElementInput
-import com.github.caspervg.dbpfmcp.core.FshWriteEntry
 import com.github.caspervg.dbpfmcp.core.WriteFshRequest
 import com.github.caspervg.dbpfmcp.core.WriteFshResult
-import com.github.caspervg.dbpfmcp.core.ReadIniRequest
-import com.github.caspervg.dbpfmcp.core.ReadIniResult
 import com.github.caspervg.dbpfmcp.core.WriteIniRequest
 import com.github.caspervg.dbpfmcp.core.WriteIniResult
-import com.github.caspervg.dbpfmcp.core.RawWriteEntry
+import com.github.caspervg.dbpfmcp.core.WriteLTextRequest
+import com.github.caspervg.dbpfmcp.core.WriteLTextResult
+import com.github.caspervg.dbpfmcp.core.WriteLuaEntryRequest
+import com.github.caspervg.dbpfmcp.core.WriteLuaEntryResult
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesRequest
 import com.github.caspervg.dbpfmcp.core.WriteRawEntriesResult
-import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderRequest
-import com.github.caspervg.dbpfmcp.core.ExportPackageToFolderResult
-import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderRequest
-import com.github.caspervg.dbpfmcp.core.BuildPackageFromFolderResult
-import com.github.caspervg.dbpfmcp.semantics.formatHex32
+import com.github.caspervg.dbpfmcp.core.WriteS3dResult
 import com.github.caspervg.dbpfmcp.semantics.parseHexId
 import com.github.caspervg.dbpfmcp.semantics.parseTgi
 import io.modelcontextprotocol.kotlin.sdk.CallToolRequest
 import io.modelcontextprotocol.kotlin.sdk.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.Implementation
+import io.modelcontextprotocol.kotlin.sdk.server.Server
+import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
+import io.modelcontextprotocol.kotlin.sdk.server.StdioServerTransport
 import io.modelcontextprotocol.kotlin.sdk.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.TextContent
 import io.modelcontextprotocol.kotlin.sdk.Tool
 import io.modelcontextprotocol.kotlin.sdk.ToolAnnotations
-import io.modelcontextprotocol.kotlin.sdk.server.Server
-import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
-import io.modelcontextprotocol.kotlin.sdk.server.StdioServerTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.asSink
 import kotlinx.io.asSource
 import kotlinx.io.buffered
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.KSerializer
 
 private const val DEFAULT_LIST_LIMIT = 200
 private const val MAX_LIST_LIMIT = 1_000
@@ -139,8 +156,9 @@ private const val DEFAULT_RAW_MAX_BYTES = 4_096
 private const val MAX_ENTRY_PREVIEW_BYTES = 262_144
 
 fun main(): Unit = runBlocking {
-    val adapter = ScdbpfAdapter()
-    val json = Json { prettyPrint = true }
+    val tools = dbpfTools(ScdbpfAdapter())
+    // Claude Code sets off, because it has its own code mode.
+    val codeMode = System.getenv("DBPF_MCP_CODEMODE")?.trim()?.lowercase() != "off"
     val closed = CompletableDeferred<Unit>()
     val server = Server(
         // The version is null when the server runs from classes instead of the jar (gradlew run).
@@ -151,1002 +169,17 @@ fun main(): Unit = runBlocking {
             ),
         ),
     ) {
-        addTool(
-            name = "list_entries",
-            description = "List DBPF entries by TGI and basic metadata",
-            inputSchema = listEntriesInputSchema(),
-            title = "List DBPF Entries",
-            toolAnnotations = readOnlyToolAnnotations("List DBPF Entries"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.listEntries(parseListEntriesRequest(request))
-                buildJsonObject {
-                    put("packagePath", result.packagePath)
-                    put("entryCount", result.entryCount)
-                    putJsonArray("entries") {
-                        result.entries.forEach { entry ->
-                            add(
-                                buildJsonObject {
-                                    put("tgi", tgiJson(entry.tgi))
-                                    put("kind", entry.kind.name)
-                                    put("size", entry.size?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("compressed", entry.compressed?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("label", entry.label?.let(::JsonPrimitive) ?: JsonNull)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "summarize_package",
-            description = "Summarize a DBPF package by entry kind, compression, and common labels",
-            inputSchema = summarizePackageInputSchema(),
-            title = "Summarize Package",
-            toolAnnotations = readOnlyToolAnnotations("Summarize Package"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.summarizePackage(parseSummarizePackageRequest(request))
-                buildJsonObject {
-                    put("packagePath", result.packagePath)
-                    put("entryCount", result.entryCount)
-                    put("compressedCount", result.compressedCount)
-                    put("uncompressedCount", result.uncompressedCount)
-                    putJsonArray("countsByKind") {
-                        result.countsByKind.forEach { summary ->
-                            add(
-                                buildJsonObject {
-                                    put("kind", summary.kind.name)
-                                    put("count", summary.count)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("topLabels") {
-                        result.topLabels.forEach { add(JsonPrimitive(it)) }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "inspect_package",
-            description = "Inspect one DBPF package and return bounded, agent-friendly SC4 hints without scanning folders",
-            inputSchema = inspectPackageInputSchema(),
-            title = "Inspect Package",
-            toolAnnotations = readOnlyToolAnnotations("Inspect Package"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.inspectPackage(parseInspectPackageRequest(request))
-                buildJsonObject {
-                    put("packagePath", result.packagePath)
-                    put("entryCount", result.entryCount)
-                    put("compressedCount", result.compressedCount)
-                    put("uncompressedCount", result.uncompressedCount)
-                    putJsonArray("countsByKind") {
-                        result.countsByKind.forEach { summary ->
-                            add(
-                                buildJsonObject {
-                                    put("kind", summary.kind.name)
-                                    put("count", summary.count)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("topLabels") {
-                        result.topLabels.forEach { add(JsonPrimitive(it)) }
-                    }
-                    putJsonArray("notableEntries") {
-                        result.notableEntries.forEach { entry ->
-                            add(
-                                buildJsonObject {
-                                    put("tgi", tgiJson(entry.tgi))
-                                    put("kind", entry.kind.name)
-                                    put("label", entry.label?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("size", entry.size?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("reason", entry.reason)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("sc4ObjectHints") {
-                        result.sc4ObjectHints.forEach { hint ->
-                            add(
-                                buildJsonObject {
-                                    put("tgi", tgiJson(hint.tgi))
-                                    put("objectClass", hint.objectClass)
-                                    put("name", hint.name?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("exemplarType", hint.exemplarType?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("propertyCount", hint.propertyCount)
-                                    put("parentCohort", hint.parentCohort?.let(::tgiJson) ?: JsonNull)
-                                    put("transitEnabled", hint.transitEnabled)
-                                    putJsonArray("resourceKeys") {
-                                        hint.resourceKeys.forEach { add(tgiJson(it)) }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("warnings") {
-                        result.warnings.forEach { add(JsonPrimitive(it)) }
-                    }
-                    putJsonArray("recommendedNextTools") {
-                        result.recommendedNextTools.forEach { add(JsonPrimitive(it)) }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "index_plugins",
-            description = "Build or refresh a persistent metadata index for a Plugins folder; use before folder-wide search",
-            inputSchema = indexPluginsInputSchema(),
-            title = "Index Plugins",
-            toolAnnotations = readOnlyToolAnnotations("Index Plugins"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.indexPlugins(parseIndexPluginsRequest(request))
-                buildJsonObject {
-                    put("rootPath", result.rootPath)
-                    put("cachePath", result.cachePath)
-                    put("fileCount", result.fileCount)
-                    put("indexedFileCount", result.indexedFileCount)
-                    put("complete", result.complete)
-                    put("entryCount", result.entryCount)
-                    put("skippedFileCount", result.skippedFileCount)
-                    put("warningCount", result.warningCount)
-                    put("builtAtEpochMillis", result.builtAtEpochMillis)
-                    putJsonArray("warnings") {
-                        result.warnings.forEach { add(JsonPrimitive(it)) }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "index_status",
-            description = "Report whether a Plugins folder has a current-ish local metadata index",
-            inputSchema = indexStatusInputSchema(),
-            title = "Index Status",
-            toolAnnotations = readOnlyToolAnnotations("Index Status"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.indexStatus(parseIndexStatusRequest(request))
-                buildJsonObject {
-                    put("rootPath", result.rootPath)
-                    put("cachePath", result.cachePath)
-                    put("exists", result.exists)
-                    put("fileCount", result.fileCount)
-                    put("entryCount", result.entryCount)
-                    put("staleIndexedFileCount", result.staleIndexedFileCount)
-                    put("missingIndexedFileCount", result.missingIndexedFileCount)
-                    put("unindexedFileCount", result.unindexedFileCount)
-                    put("complete", result.complete)
-                    put("builtAtEpochMillis", result.builtAtEpochMillis?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            }
-        }
-        addTool(
-            name = "search_index",
-            description = "Search a previously built Plugins folder index without recursively scanning the folder",
-            inputSchema = searchIndexInputSchema(),
-            title = "Search Index",
-            toolAnnotations = readOnlyToolAnnotations("Search Index"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.searchIndex(parseSearchIndexRequest(request))
-                buildJsonObject {
-                    put("rootPath", result.rootPath)
-                    put("cachePath", result.cachePath)
-                    put("totalMatches", result.totalMatches)
-                    put("offset", result.offset)
-                    put("limit", result.limit)
-                    putJsonArray("matches") {
-                        result.matches.forEach { match ->
-                            add(
-                                buildJsonObject {
-                                    put("packagePath", match.packagePath)
-                                    put("tgi", tgiJson(match.tgi))
-                                    put("kind", match.kind.name)
-                                    put("label", match.label?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("exemplarName", match.exemplarName?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("exemplarType", match.exemplarType?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("objectClass", match.objectClass?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("matchedField", match.matchedField)
-                                    put("context", match.context)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "resolve_tgi",
-            description = "Show every copy of a TGI in a Plugins folder in SC4 load order, which copy wins, and which exemplar patch cohorts target it. Scans the folder; no index needed. Covers only this folder, not the install Plugins folder or the base .dat files.",
-            inputSchema = resolveTgiInputSchema(),
-            title = "Resolve TGI",
-            toolAnnotations = readOnlyToolAnnotations("Resolve TGI"),
-        ) { request ->
-            handleTool(json) {
-                resolveTgiResultJson(adapter.resolveTgi(parseResolveTgiRequest(request)))
-            }
-        }
-        addTool(
-            name = "explain_entry",
-            description = "Explain one DBPF entry in concise, agent-friendly SC4 terms",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Explain Entry",
-            toolAnnotations = readOnlyToolAnnotations("Explain Entry"),
-        ) { request ->
-            handleTool(json) {
-                explanationJson(adapter.explainEntry(parseExplainEntryRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_exemplar",
-            description = "Decode a single exemplar entry into a stable semantic JSON model",
-            inputSchema = readEntryByTgiInputSchema(includeResolveParent = true),
-            title = "Read Exemplar",
-            toolAnnotations = readOnlyToolAnnotations("Read Exemplar"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readExemplar(parseReadExemplarRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
-                    put("exemplarName", result.exemplarName?.let(::JsonPrimitive) ?: JsonNull)
-                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
-                    putJsonArray("parentChain") {
-                        result.parentChain.forEach { add(parentChainItemJson(it)) }
-                    }
-                    putJsonArray("properties") {
-                        result.properties.forEach { property -> add(propertyJson(property)) }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "read_cohort",
-            description = "Decode a single cohort entry into a stable semantic JSON model",
-            inputSchema = readEntryByTgiInputSchema(includeResolveParent = true),
-            title = "Read Cohort",
-            toolAnnotations = readOnlyToolAnnotations("Read Cohort"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readCohort(parseReadCohortRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("parentCohort", result.parentCohort?.let(::tgiJson) ?: JsonNull)
-                    put("cohortName", result.cohortName?.let(::JsonPrimitive) ?: JsonNull)
-                    put("warnings", JsonArray(result.warnings.map(::JsonPrimitive)))
-                    putJsonArray("parentChain") {
-                        result.parentChain.forEach { add(parentChainItemJson(it)) }
-                    }
-                    putJsonArray("properties") {
-                        result.properties.forEach { property -> add(propertyJson(property)) }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "read_exemplar_text",
-            description = "Render one exemplar as canonical SC4 text-exemplar syntax without writing files",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read Exemplar Text",
-            toolAnnotations = readOnlyToolAnnotations("Read Exemplar Text"),
-        ) { request ->
-            handleTool(json) {
-                textEntryJson(adapter.readExemplarText(parseReadExemplarTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_cohort_text",
-            description = "Render one cohort as canonical SC4 text-exemplar syntax without writing files",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read Cohort Text",
-            toolAnnotations = readOnlyToolAnnotations("Read Cohort Text"),
-        ) { request ->
-            handleTool(json) {
-                textEntryJson(adapter.readCohortText(parseReadCohortTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "export_exemplar_text",
-            description = "Render one exemplar as canonical SC4 text-exemplar syntax and write it to disk",
-            inputSchema = exportEntryByTgiInputSchema(),
-            title = "Export Exemplar Text",
-            toolAnnotations = writeToolAnnotations("Export Exemplar Text"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportExemplarText(parseExportExemplarTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "export_cohort_text",
-            description = "Render one cohort as canonical SC4 text-exemplar syntax and write it to disk",
-            inputSchema = exportEntryByTgiInputSchema(),
-            title = "Export Cohort Text",
-            toolAnnotations = writeToolAnnotations("Export Cohort Text"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportCohortText(parseExportCohortTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_ltext",
-            description = "Decode a single LTEXT entry into stable text JSON",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read LTEXT",
-            toolAnnotations = readOnlyToolAnnotations("Read LTEXT"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readLText(parseReadLTextRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("text", result.text)
-                    put("length", result.length)
-                }
-            }
-        }
-        addTool(
-            name = "read_lua",
-            description = "Decode a single text LUA entry into stable source JSON",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read LUA",
-            toolAnnotations = readOnlyToolAnnotations("Read LUA"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readLua(parseReadLuaRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("text", result.text)
-                    put("length", result.length)
-                    put("lineCount", result.lineCount)
-                }
-            }
-        }
-        addTool(
-            name = "export_lua_text",
-            description = "Decode one text LUA entry and write the Lua source to disk",
-            inputSchema = exportEntryByTgiInputSchema(),
-            title = "Export LUA Text",
-            toolAnnotations = writeToolAnnotations("Export LUA Text"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportLuaText(parseExportLuaTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_lua_entry",
-            description = "Create or explicitly patch a DBPF package with one text LUA entry",
-            inputSchema = writeLuaEntryInputSchema(),
-            title = "Write LUA Entry",
-            toolAnnotations = writeToolAnnotations("Write LUA Entry"),
-        ) { request ->
-            handleTool(json) {
-                writeLuaEntryResultJson(adapter.writeLuaEntry(parseWriteLuaEntryRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_sc4paths",
-            description = "Decode a single SC4PATHS entry into stable path JSON",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read SC4PATHS",
-            toolAnnotations = readOnlyToolAnnotations("Read SC4PATHS"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readSC4Paths(parseReadSC4PathsRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("terrainVariance", result.terrainVariance)
-                    put("pathCount", result.pathCount)
-                    put("stopPathCount", result.stopPathCount)
-                    put("textPreview", result.textPreview)
-                    putJsonArray("paths") {
-                        result.paths.forEach { path ->
-                            add(
-                                buildJsonObject {
-                                    put("comment", path.comment?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("transportType", path.transportType)
-                                    put("classNumber", path.classNumber)
-                                    put("entry", path.entry)
-                                    put("exit", path.exit)
-                                    put("junction", path.junction)
-                                    putJsonArray("coords") {
-                                        path.coords.forEach { coord ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("x", coord.x)
-                                                    put("y", coord.y)
-                                                    put("z", coord.z)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("stopPaths") {
-                        result.stopPaths.forEach { path ->
-                            add(
-                                buildJsonObject {
-                                    put("comment", path.comment?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("uk", path.uk)
-                                    put("transportType", path.transportType)
-                                    put("classNumber", path.classNumber)
-                                    put("entry", path.entry)
-                                    put("exit", path.exit)
-                                    putJsonObject("coord") {
-                                        put("x", path.coord.x)
-                                        put("y", path.coord.y)
-                                        put("z", path.coord.z)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "read_sc4paths_text",
-            description = "Render one SC4PATHS entry as canonical SC4PATHS text without writing files",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read SC4PATHS Text",
-            toolAnnotations = readOnlyToolAnnotations("Read SC4PATHS Text"),
-        ) { request ->
-            handleTool(json) {
-                textEntryJson(adapter.readSC4PathsText(parseReadSC4PathsRequest(request)))
-            }
-        }
-        addTool(
-            name = "export_sc4paths_text",
-            description = "Render one SC4PATHS entry as canonical SC4PATHS text and write it to disk",
-            inputSchema = exportEntryByTgiInputSchema(),
-            title = "Export SC4PATHS Text",
-            toolAnnotations = writeToolAnnotations("Export SC4PATHS Text"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportSC4PathsText(parseExportSC4PathsTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "export_sc4paths_json",
-            description = "Decode one SC4PATHS entry into stable JSON and write it to disk",
-            inputSchema = exportEntryByTgiInputSchema(),
-            title = "Export SC4PATHS JSON",
-            toolAnnotations = writeToolAnnotations("Export SC4PATHS JSON"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportSC4PathsJson(parseExportSC4PathsJsonRequest(request)))
-            }
-        }
-        addTool(
-            name = "transform_s3d",
-            description = "Rotate about the vertical Y axis, then scale, then translate the vertices of one S3D entry, and write the result as a single entry in a new DBPF package. Rotation is only valid for True3D models: pre-rendered (BAT/view-based) models bake textures per camera view and will look wrong when rotated. Never overwrites existing files; UVs, materials, topology, animation and registration points are unchanged.",
-            inputSchema = transformS3dInputSchema(),
-            title = "Transform S3D",
-            toolAnnotations = writeToolAnnotations("Transform S3D"),
-        ) { request ->
-            handleTool(json) {
-                transformS3dResultJson(adapter.transformS3d(parseTransformS3dRequest(request)))
-            }
-        }
-        addTool(
-            name = "build_s3d",
-            description = "Build an S3D model from a mesh spec in one call: parts (box, cylinder, prism, quad, raw triangles, OBJ files), transforms, texture or plain-colour materials, keyframe animation, and optionally the five zooms or the full RKT1 zoom x rotation family, the FSH textures (from PNG files or a generated colour atlas) and a prop exemplar. Written entries are read back to check them.",
-            inputSchema = buildS3dInputSchema(),
-            title = "Build S3D",
-            toolAnnotations = writeToolAnnotations("Build S3D"),
-        ) { request ->
-            handleTool(json) { writeS3dResultJson(adapter.buildS3d(parseBuildS3dRequest(request))) }
-        }
-        addTool(
-            name = "edit_s3d",
-            description = "Edit an existing S3D model with an ordered list of operations (transform with mirroring, align, UV changes, clip at planes, remove/keep meshes, remap textures, change materials, merge other models, flip winding, double-sided) and write one entry, the five zooms or the RKT1 family. Can edit all five zoom models, or all 20 entries of a BAT family, in one call.",
-            inputSchema = editS3dInputSchema(),
-            title = "Edit S3D",
-            toolAnnotations = writeToolAnnotations("Edit S3D"),
-        ) { request ->
-            handleTool(json) { writeS3dResultJson(adapter.editS3d(parseEditS3dRequest(request))) }
-        }
-        addTool(
-            name = "render_s3d_png",
-            description = "Render one or more S3D models with their FSH textures to a PNG with the game camera (zoom 1-5, rotation 0-3) or a free camera. Modes: textured, shaded (untextured, lit by face direction), wireframe; optional edge overlay and night view with night-light textures. Sheets show all rotations, all zooms or both in one image. RKT1 families draw the entry the game uses for each view.",
-            inputSchema = renderS3dInputSchema(),
-            title = "Render S3D to PNG",
-            toolAnnotations = writeToolAnnotations("Render S3D to PNG"),
-        ) { request ->
-            handleTool(json) { renderS3dResultJson(adapter.renderS3dPng(parseRenderS3dRequest(request))) }
-        }
-        addTool(
-            name = "export_s3d_obj",
-            description = "Export one frame of an S3D model as Wavefront OBJ with an MTL file and its textures as PNG files, for Blender and other 3D tools. build_s3d imports OBJ files back.",
-            inputSchema = exportS3dObjInputSchema(),
-            title = "Export S3D to OBJ",
-            toolAnnotations = writeToolAnnotations("Export S3D to OBJ"),
-        ) { request ->
-            handleTool(json) { exportS3dObjResultJson(adapter.exportS3dObj(parseExportS3dObjRequest(request))) }
-        }
-        addTool(
-            name = "read_s3d",
-            description = "Decode a single S3D entry into stable model metadata JSON",
-            inputSchema = readEntryByTgiInputSchema(),
-            title = "Read S3D",
-            toolAnnotations = readOnlyToolAnnotations("Read S3D"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readS3d(parseReadS3dRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("vertGroupCount", result.vertGroupCount)
-                    put("indxGroupCount", result.indxGroupCount)
-                    put("primGroupCount", result.primGroupCount)
-                    put("matsGroupCount", result.matsGroupCount)
-                    put("propCount", result.propCount)
-                    put("regpCount", result.regpCount)
-                    put("totalVertices", result.totalVertices)
-                    put("totalIndices", result.totalIndices)
-                    put("totalPrimitives", result.totalPrimitives)
-                    put("animFrameCount", result.animFrameCount)
-                    put("animFrameRate", result.animFrameRate)
-                    put("animPlayMode", result.animPlayMode)
-                    put("animDisplacement", result.animDisplacement)
-                    putJsonArray("vertGroups") {
-                        result.vertGroups.forEach { group ->
-                            add(buildJsonObject {
-                                put("index", group.index)
-                                put("vertexCount", group.vertexCount)
-                            })
-                        }
-                    }
-                    putJsonArray("indxGroups") {
-                        result.indxGroups.forEach { group ->
-                            add(buildJsonObject {
-                                put("index", group.index)
-                                put("indexCount", group.indexCount)
-                            })
-                        }
-                    }
-                    putJsonArray("primGroups") {
-                        result.primGroups.forEach { group ->
-                            add(
-                                buildJsonObject {
-                                    put("index", group.index)
-                                    put("primitiveCount", group.primitiveCount)
-                                    putJsonArray("primitives") {
-                                        group.primitives.forEach { primitive ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("type", primitive.type)
-                                                    put("firstIndex", primitive.firstIndex)
-                                                    put("indexCount", primitive.indexCount)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("matsGroups") {
-                        result.matsGroups.forEach { group ->
-                            add(
-                                buildJsonObject {
-                                    put("index", group.index)
-                                    putJsonArray("flags") {
-                                        group.flags.forEach { add(JsonPrimitive(it)) }
-                                    }
-                                    put("alphaFunc", group.alphaFunc)
-                                    put("depthFunc", group.depthFunc)
-                                    put("sourceBlend", group.sourceBlend)
-                                    put("destBlend", group.destBlend)
-                                    put("alphaThreshold", group.alphaThreshold)
-                                    put("materialCount", group.materialCount)
-                                    putJsonArray("materials") {
-                                        group.materials.forEach { material ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("id", material.id)
-                                                    put("wrapU", material.wrapU)
-                                                    put("wrapV", material.wrapV)
-                                                    put("magFilter", material.magFilter)
-                                                    put("minFilter", material.minFilter)
-                                                    put("animRate", material.animRate)
-                                                    put("animMode", material.animMode)
-                                                    put("name", material.name?.let(::JsonPrimitive) ?: JsonNull)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("animGroups") {
-                        result.animGroups.forEach { group ->
-                            add(
-                                buildJsonObject {
-                                    put("index", group.index)
-                                    put("name", group.name?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("flags", group.flags)
-                                    put("frameBlockCount", group.frameBlockCount)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("props") {
-                        result.props.forEach { prop ->
-                            add(
-                                buildJsonObject {
-                                    put("meshIndex", prop.meshIndex)
-                                    put("frameIndex", prop.frameIndex)
-                                    put("assignmentType", prop.assignmentType)
-                                    put("assignedValue", prop.assignedValue)
-                                }
-                            )
-                        }
-                    }
-                    putJsonArray("regpGroups") {
-                        result.regpGroups.forEach { group ->
-                            add(
-                                buildJsonObject {
-                                    put("name", group.name)
-                                    put("transformCount", group.transformCount)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "read_fsh",
-            description = "Decode a single FSH entry into stable texture metadata JSON",
-            inputSchema = readFshInputSchema(),
-            title = "Read FSH",
-            toolAnnotations = readOnlyToolAnnotations("Read FSH"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readFsh(parseReadFshRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("dirId", result.dirId)
-                    put("elementCount", result.elementCount)
-                    put("imageCount", result.imageCount)
-                    putJsonArray("elements") {
-                        result.elements.forEach { element ->
-                            add(
-                                buildJsonObject {
-                                    put("index", element.index)
-                                    put("format", element.format)
-                                    put("label", element.label?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("imageCount", element.imageCount)
-                                    putJsonArray("images") {
-                                        element.images.forEach { image ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("index", image.index)
-                                                    put("width", image.width)
-                                                    put("height", image.height)
-                                                    put("mipLevel", image.mipLevel)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    put("preview", result.preview?.let(::imageEntryJson) ?: JsonNull)
-                }
-            }
-        }
-        addTool(
-            name = "read_image_entry",
-            description = "Decode one image entry as PNG-ready bytes, supporting native PNG entries and selected FSH bitmaps",
-            inputSchema = readImageEntryInputSchema(),
-            title = "Read Image Entry",
-            toolAnnotations = readOnlyToolAnnotations("Read Image Entry"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readImageEntry(parseReadImageEntryRequest(request))
-                imageEntryJson(result)
-            }
-        }
-        addTool(
-            name = "export_fsh_png",
-            description = "Decode one FSH bitmap and write it to a PNG file",
-            inputSchema = exportFshPngInputSchema(),
-            title = "Export FSH PNG",
-            toolAnnotations = writeToolAnnotations("Export FSH PNG"),
-        ) { request ->
-            handleTool(json) {
-                exportedFileJson(adapter.exportFshPng(parseExportFshPngRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_exemplars",
-            description = "Create a new DBPF package containing one or more exemplar/cohort entries with caller-specified properties",
-            inputSchema = writeExemplarsInputSchema(),
-            title = "Write Exemplars",
-            toolAnnotations = writeToolAnnotations("Write Exemplars"),
-        ) { request ->
-            handleTool(json) {
-                writeExemplarsResultJson(adapter.writeExemplars(parseWriteExemplarsRequest(request)))
-            }
-        }
-        addTool(
-            name = "patch_exemplar",
-            description = "Copy an existing exemplar or cohort with some properties set, added or removed. " +
-                "All other properties and the parent cohort stay the same. Use it for override packages. " +
-                "Returns the changed properties with their old and new values.",
-            inputSchema = patchExemplarInputSchema(),
-            title = "Patch Exemplar",
-            toolAnnotations = writeToolAnnotations("Patch Exemplar"),
-        ) { request ->
-            handleTool(json) {
-                patchExemplarResultJson(adapter.patchExemplar(parsePatchExemplarRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_ltext",
-            description = "Create a new DBPF package containing one or more LTEXT (localizable text) entries",
-            inputSchema = writeLTextInputSchema(),
-            title = "Write LTEXT",
-            toolAnnotations = writeToolAnnotations("Write LTEXT"),
-        ) { request ->
-            handleTool(json) {
-                writeLTextResultJson(adapter.writeLText(parseWriteLTextRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_fsh",
-            description = "Create a new DBPF package containing one or more FSH texture entries encoded from PNG images",
-            inputSchema = writeFshInputSchema(),
-            title = "Write FSH",
-            toolAnnotations = writeToolAnnotations("Write FSH"),
-        ) { request ->
-            handleTool(json) {
-                writeFshResultJson(adapter.writeFsh(parseWriteFshRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_raw_entries",
-            description = "Create a new DBPF package containing one or more raw-byte entries for any TGI, no format decoding required",
-            inputSchema = writeRawEntriesInputSchema(),
-            title = "Write Raw Entries",
-            toolAnnotations = writeToolAnnotations("Write Raw Entries"),
-        ) { request ->
-            handleTool(json) {
-                writeRawEntriesResultJson(adapter.writeRawEntries(parseWriteRawEntriesRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_rul0",
-            description = "Read NAM RUL0 puzzle pieces by ID, resolved the way the game loads them (CopyFrom, Rotate, " +
-                "Transpose, Translate). Each piece comes back as text in RUL0 notation: grid, CheckTypes, tiles and keys. " +
-                "Use search_rul to find piece IDs.",
-            inputSchema = rulInputSchema(ids = true),
-            title = "Read RUL0",
-            toolAnnotations = readOnlyToolAnnotations("Read RUL0"),
-        ) { request ->
-            handleTool(json) { encodeResult(ReadRul0Result.serializer(), adapter.readRul0(parseReadRul0Request(request))) }
-        }
-        addTool(
-            name = "read_rul1",
-            description = "Read NAM RUL1 intersection solutions as text lines with line numbers. Filter by tileId or section.",
-            inputSchema = rulInputSchema(lines = true, section = true),
-            title = "Read RUL1",
-            toolAnnotations = readOnlyToolAnnotations("Read RUL1"),
-        ) { request ->
-            handleTool(json) { encodeResult(ReadRulLinesResult.serializer(), adapter.readRul1(parseReadRulLinesRequest(request))) }
-        }
-        addTool(
-            name = "read_rul2",
-            description = "Read NAM RUL2 override lines as text, with line numbers and the NAM source file of each line. " +
-                "Filter by tileId; the full file has close to a million lines.",
-            inputSchema = rulInputSchema(lines = true),
-            title = "Read RUL2",
-            toolAnnotations = readOnlyToolAnnotations("Read RUL2"),
-        ) { request ->
-            handleTool(json) { encodeResult(ReadRulLinesResult.serializer(), adapter.readRul2(parseReadRulLinesRequest(request))) }
-        }
-        addTool(
-            name = "check_rul2",
-            description = "Find RUL2 tile pairs that more than one line defines, also when a line is written as the " +
-                "180-degree turn of another. Lists pairs with different results first; also counts malformed lines.",
-            inputSchema = rulInputSchema(check = true),
-            title = "Check RUL2",
-            toolAnnotations = readOnlyToolAnnotations("Check RUL2"),
-        ) { request ->
-            handleTool(json) { encodeResult(CheckRul2Result.serializer(), adapter.checkRul2(parseCheckRul2Request(request))) }
-        }
-        addTool(
-            name = "search_rul",
-            description = "Find a tile, piece or model ID in NAM RUL0, RUL1 and RUL2: in one package or RUL text file " +
-                "(path), or in every RUL entry of an indexed Plugins folder (rootPath). Returns matching lines as text.",
-            inputSchema = searchRulInputSchema(),
-            title = "Search RUL",
-            toolAnnotations = readOnlyToolAnnotations("Search RUL"),
-        ) { request ->
-            handleTool(json) { encodeResult(SearchRulResult.serializer(), adapter.searchRul(parseSearchRulRequest(request))) }
-        }
-        addTool(
-            name = "export_package_to_folder",
-            description = "Write every entry of a DBPF package to a folder in the Reader layout, for git: " +
-                "<Folder>/<Name> (0xGGGGGGGG-0xIIIIIIII).<ext> plus a <file>.TGI file with three hex lines. " +
-                "Exemplars and cohorts become text exemplars, LTEXT becomes UTF-8 text, text entries (Lua, SC4PATHS, " +
-                "RUL, INI, ...) keep their bytes with a text extension, and binary entries stay raw. " +
-                "build_package_from_folder makes the package again.",
-            inputSchema = exportPackageToFolderInputSchema(),
-            title = "Export Package To Folder",
-            toolAnnotations = writeToolAnnotations("Export Package To Folder"),
-        ) { request ->
-            handleTool(json) {
-                exportPackageToFolderResultJson(adapter.exportPackageToFolder(parseExportPackageToFolderRequest(request)))
-            }
-        }
-        addTool(
-            name = "build_package_from_folder",
-            description = "Build a DBPF package from a folder in the Reader layout (as export_package_to_folder writes " +
-                "it, or the CAM repo). Every <file>.TGI gives one entry. Text exemplars (EQZT/CQZT) become binary " +
-                "exemplars, LTEXT .txt files become LTEXT entries, other files are copied unchanged. " +
-                "Entries are sorted by TGI, so the same folder gives the same bytes.",
-            inputSchema = buildPackageFromFolderInputSchema(),
-            title = "Build Package From Folder",
-            toolAnnotations = writeToolAnnotations("Build Package From Folder"),
-        ) { request ->
-            handleTool(json) {
-                buildPackageFromFolderResultJson(adapter.buildPackageFromFolder(parseBuildPackageFromFolderRequest(request)))
-            }
-        }
-        addTool(
-            name = "read_ini",
-            description = "Read a Network INI resource from a DBPF package by TGI as exact text",
-            inputSchema = readIniInputSchema(),
-            title = "Read INI",
-            toolAnnotations = readOnlyToolAnnotations("Read INI"),
-        ) { request ->
-            handleTool(json) {
-                readIniResultJson(adapter.readIni(parseReadIniRequest(request)))
-            }
-        }
-        addTool(
-            name = "write_ini",
-            description = "Install exact Network INI text as an entry in a DBPF package",
-            inputSchema = writeIniInputSchema(),
-            title = "Write INI",
-            toolAnnotations = writeToolAnnotations("Write INI"),
-        ) { request ->
-            handleTool(json) {
-                writeIniResultJson(adapter.writeIni(parseWriteIniRequest(request)))
-            }
-        }
-        addTool(
-            name = "describe_property",
-            description = "Describe one SC4 property from the bundled property registry",
-            inputSchema = describePropertyInputSchema(),
-            title = "Describe Property",
-            toolAnnotations = readOnlyToolAnnotations("Describe Property"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.describeProperty(parseDescribePropertyRequest(request))
-                buildJsonObject {
-                    put("id", formatHex32(result.id))
-                    put("name", result.name)
-                    put("type", result.type?.let(::JsonPrimitive) ?: JsonNull)
-                    put("description", result.description?.let(::JsonPrimitive) ?: JsonNull)
-                    put("group", result.group?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            }
-        }
-        addTool(
-            name = "decode_property_value",
-            description = "Decode one property value list using the bundled SC4 property registry",
-            inputSchema = decodePropertyValueInputSchema(),
-            title = "Decode Property Value",
-            toolAnnotations = readOnlyToolAnnotations("Decode Property Value"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.decodePropertyValue(parseDecodePropertyValueRequest(request))
-                buildJsonObject {
-                    putJsonObject("property") {
-                        put("id", formatHex32(result.property.id))
-                        put("name", result.property.name)
-                        put("type", result.property.type?.let(::JsonPrimitive) ?: JsonNull)
-                        put("description", result.property.description?.let(::JsonPrimitive) ?: JsonNull)
-                        put("group", result.property.group?.let(::JsonPrimitive) ?: JsonNull)
-                    }
-                    put("semanticType", result.semanticType?.let(::JsonPrimitive) ?: JsonNull)
-                    put("interpretation", result.interpretation ?: JsonNull)
-                    putJsonArray("values") {
-                        result.values.forEach { value ->
-                            add(
-                                buildJsonObject {
-                                    put("index", value.index)
-                                    put("raw", value.raw)
-                                    put("normalized", value.normalized)
-                                    put("decimal", value.decimal?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("hex", value.hex?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("text", value.text?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("boolean", value.boolean?.let(::JsonPrimitive) ?: JsonNull)
-                                    put("label", value.label?.let(::JsonPrimitive) ?: JsonNull)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        addTool(
-            name = "decode_qfs",
-            description = "Decode a raw QFS/EA RefPack payload from base64, with optional DBPF compressed-size prefix detection",
-            inputSchema = decodeQfsInputSchema(),
-            title = "Decode QFS Payload",
-            toolAnnotations = readOnlyToolAnnotations("Decode QFS Payload"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.decodeQfs(parseDecodeQfsRequest(request))
-                buildJsonObject {
-                    put("compressedSize", result.compressedSize)
-                    put("decodedSize", result.decodedSize)
-                    put("declaredDecodedSize", result.declaredDecodedSize)
-                    put("hasDbpfSizePrefix", result.hasDbpfSizePrefix)
-                    put("extendedHeader", result.extendedHeader)
-                    put("payloadBase64", result.payloadBase64)
-                    put("payloadHexPreview", result.payloadHexPreview)
-                    put("utf8Preview", result.utf8Preview?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            }
-        }
-        addTool(
-            name = "read_keycfg",
-            description = "Read a KEYCFG keyboard shortcut table (type A2E3D533) the way the game parses it. Returns one " +
-                "binding per line: key, modifiers, key code, command ID with its data words, the command name where " +
-                "it is known, and the quoted description. shadowedByLine marks a binding the game drops because an " +
-                "earlier line binds the same key code. ignoredLines lists non-comment lines that the game rejects.",
-            inputSchema = readEntryInputSchema(),
-            title = "Read KEYCFG",
-            toolAnnotations = readOnlyToolAnnotations("Read KEYCFG"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readKeyCfg(parseReadKeyCfgRequest(request))
-                JsonObject(encodeResult(KeyCfgModel.serializer(), result) + ("tgi" to tgiJson(result.tgi)))
-            }
-        }
-        addTool(
-            name = "read_cursor",
-            description = "Read a mouse cursor (type AA5C3144): a Windows .cur file. The group is the bit depth the " +
-                "game loads it for (1, 4, 8 or 32) and the instance is the cursor ID. Returns the directory with " +
-                "each image's size, colour count, hotspot and bitmap header.",
-            inputSchema = readEntryInputSchema(),
-            title = "Read Cursor",
-            toolAnnotations = readOnlyToolAnnotations("Read Cursor"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readCursor(parseReadCursorRequest(request))
-                JsonObject(encodeResult(CursorModel.serializer(), result) + ("tgi" to tgiJson(result.tgi)))
-            }
-        }
-        addTool(
-            name = "read_raw_entry",
-            description = "Read one DBPF entry as raw bytes with stable metadata and previews",
-            inputSchema = readRawEntryInputSchema(),
-            title = "Read Raw Entry",
-            toolAnnotations = readOnlyToolAnnotations("Read Raw Entry"),
-        ) { request ->
-            handleTool(json) {
-                val result = adapter.readRawEntry(parseReadRawEntryRequest(request))
-                buildJsonObject {
-                    put("tgi", tgiJson(result.tgi))
-                    put("kind", result.kind.name)
-                    put("compressed", result.compressed)
-                    put("size", result.size)
-                    put("payloadBase64", result.payloadBase64)
-                    put("payloadHexPreview", result.payloadHexPreview)
-                    put("utf8Preview", result.utf8Preview?.let(::JsonPrimitive) ?: JsonNull)
-                }
+        if (codeMode) {
+            addCodeModeTools(tools)
+        } else {
+            tools.forEach { tool ->
+                addTool(
+                    name = tool.name,
+                    description = tool.description,
+                    inputSchema = tool.inputSchema,
+                    title = tool.title,
+                    toolAnnotations = if (tool.writes) writeToolAnnotations(tool.title) else readOnlyToolAnnotations(tool.title),
+                ) { request -> handleTool { tool.call(request) } }
             }
         }
     }
@@ -1160,30 +193,460 @@ fun main(): Unit = runBlocking {
     closed.await()
 }
 
-private suspend fun handleTool(
-    json: Json,
-    action: () -> JsonObject,
-): CallToolResult = try {
-    val payload = action()
-    CallToolResult(
-        content = listOf(TextContent(json.encodeToString(JsonObject.serializer(), payload))),
-        structuredContent = payload,
-        isError = false,
-    )
-} catch (exception: DbpfException) {
-    errorResult(json, exception.message ?: exception::class.simpleName.orEmpty())
-} catch (exception: Exception) {
-    errorResult(json, exception.message ?: "Unexpected error")
+/** One dbpf tool. [call] returns the result as compact JSON with hex IDs. */
+internal class DbpfTool(
+    val name: String,
+    val title: String,
+    val description: String,
+    val inputSchema: Tool.Input,
+    /** Writes files. Code mode binds it only in execute_write. */
+    val writes: Boolean,
+    /** The result type, for the TypeScript types that search returns. */
+    val output: SerialDescriptor,
+    val call: (CallToolRequest) -> JsonObject,
+)
+
+/** Leaves out null fields, which saves many bytes in exemplar results. Fields with other defaults stay. */
+private val resultJson = Json {
+    encodeDefaults = true
+    explicitNulls = false
 }
 
-private fun errorResult(json: Json, message: String): CallToolResult {
-    val payload = buildJsonObject { put("error", message) }
-    return CallToolResult(
-        content = listOf(TextContent(json.encodeToString(JsonObject.serializer(), payload))),
-        structuredContent = payload,
-        isError = true,
-    )
+private fun <T> dbpfTool(
+    name: String,
+    title: String,
+    description: String,
+    inputSchema: Tool.Input,
+    serializer: KSerializer<T>,
+    writes: Boolean = false,
+    run: (CallToolRequest) -> T,
+) = DbpfTool(name, title, description, inputSchema, writes, serializer.descriptor) { request ->
+    resultJson.encodeToJsonElement(serializer, run(request)).jsonObject
 }
+
+/** All dbpf tools. Each one is an MCP tool, or in code mode a function that scripts call as dbpf.<name>(). */
+internal fun dbpfTools(adapter: ScdbpfAdapter): List<DbpfTool> = listOf(
+    dbpfTool(
+        name = "list_entries",
+        title = "List DBPF Entries",
+        description = "List DBPF entries by TGI and basic metadata",
+        inputSchema = listEntriesInputSchema(),
+        serializer = ListEntriesResult.serializer(),
+    ) { adapter.listEntries(parseListEntriesRequest(it)) },
+    dbpfTool(
+        name = "summarize_package",
+        title = "Summarize Package",
+        description = "Summarize a DBPF package by entry kind, compression, and common labels",
+        inputSchema = summarizePackageInputSchema(),
+        serializer = PackageSummary.serializer(),
+    ) { adapter.summarizePackage(parseSummarizePackageRequest(it)) },
+    dbpfTool(
+        name = "inspect_package",
+        title = "Inspect Package",
+        description = "Inspect one DBPF package and return bounded, agent-friendly SC4 hints without scanning folders",
+        inputSchema = inspectPackageInputSchema(),
+        serializer = InspectPackageResult.serializer(),
+    ) { adapter.inspectPackage(parseInspectPackageRequest(it)) },
+    dbpfTool(
+        name = "index_plugins",
+        title = "Index Plugins",
+        description = "Build or refresh a persistent metadata index for a Plugins folder; use before folder-wide search",
+        inputSchema = indexPluginsInputSchema(),
+        serializer = IndexPluginsResult.serializer(),
+    ) { adapter.indexPlugins(parseIndexPluginsRequest(it)) },
+    dbpfTool(
+        name = "index_status",
+        title = "Index Status",
+        description = "Report whether a Plugins folder has a current-ish local metadata index",
+        inputSchema = indexStatusInputSchema(),
+        serializer = IndexStatusResult.serializer(),
+    ) { adapter.indexStatus(parseIndexStatusRequest(it)) },
+    dbpfTool(
+        name = "search_index",
+        title = "Search Index",
+        description = "Search a previously built Plugins folder index without recursively scanning the folder",
+        inputSchema = searchIndexInputSchema(),
+        serializer = SearchIndexResult.serializer(),
+    ) { adapter.searchIndex(parseSearchIndexRequest(it)) },
+    dbpfTool(
+        name = "resolve_tgi",
+        title = "Resolve TGI",
+        description = "Show every copy of a TGI in a Plugins folder in SC4 load order, which copy wins, and which exemplar patch cohorts target it. Scans the folder; no index needed. Covers only this folder, not the install Plugins folder or the base .dat files.",
+        inputSchema = resolveTgiInputSchema(),
+        serializer = ResolveTgiResult.serializer(),
+    ) { adapter.resolveTgi(parseResolveTgiRequest(it)) },
+    dbpfTool(
+        name = "explain_entry",
+        title = "Explain Entry",
+        description = "Explain one DBPF entry in concise, agent-friendly SC4 terms",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = ExplainEntryResult.serializer(),
+    ) { adapter.explainEntry(parseExplainEntryRequest(it)) },
+    dbpfTool(
+        name = "read_exemplar",
+        title = "Read Exemplar",
+        description = "Decode a single exemplar entry into a stable semantic JSON model",
+        inputSchema = readEntryByTgiInputSchema(includeResolveParent = true),
+        serializer = ExemplarModel.serializer(),
+    ) { adapter.readExemplar(parseReadExemplarRequest(it)) },
+    dbpfTool(
+        name = "read_cohort",
+        title = "Read Cohort",
+        description = "Decode a single cohort entry into a stable semantic JSON model",
+        inputSchema = readEntryByTgiInputSchema(includeResolveParent = true),
+        serializer = CohortModel.serializer(),
+    ) { adapter.readCohort(parseReadCohortRequest(it)) },
+    dbpfTool(
+        name = "read_exemplar_text",
+        title = "Read Exemplar Text",
+        description = "Render one exemplar as canonical SC4 text-exemplar syntax without writing files",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = TextEntryModel.serializer(),
+    ) { adapter.readExemplarText(parseReadExemplarTextRequest(it)) },
+    dbpfTool(
+        name = "read_cohort_text",
+        title = "Read Cohort Text",
+        description = "Render one cohort as canonical SC4 text-exemplar syntax without writing files",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = TextEntryModel.serializer(),
+    ) { adapter.readCohortText(parseReadCohortTextRequest(it)) },
+    dbpfTool(
+        name = "export_exemplar_text",
+        title = "Export Exemplar Text",
+        description = "Render one exemplar as canonical SC4 text-exemplar syntax and write it to disk",
+        inputSchema = exportEntryByTgiInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportExemplarText(parseExportExemplarTextRequest(it)) },
+    dbpfTool(
+        name = "export_cohort_text",
+        title = "Export Cohort Text",
+        description = "Render one cohort as canonical SC4 text-exemplar syntax and write it to disk",
+        inputSchema = exportEntryByTgiInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportCohortText(parseExportCohortTextRequest(it)) },
+    dbpfTool(
+        name = "read_ltext",
+        title = "Read LTEXT",
+        description = "Decode a single LTEXT entry into stable text JSON",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = LTextModel.serializer(),
+    ) { adapter.readLText(parseReadLTextRequest(it)) },
+    dbpfTool(
+        name = "read_lua",
+        title = "Read LUA",
+        description = "Decode a single text LUA entry into stable source JSON",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = LuaModel.serializer(),
+    ) { adapter.readLua(parseReadLuaRequest(it)) },
+    dbpfTool(
+        name = "export_lua_text",
+        title = "Export LUA Text",
+        description = "Decode one text LUA entry and write the Lua source to disk",
+        inputSchema = exportEntryByTgiInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportLuaText(parseExportLuaTextRequest(it)) },
+    dbpfTool(
+        name = "write_lua_entry",
+        title = "Write LUA Entry",
+        description = "Create or explicitly patch a DBPF package with one text LUA entry",
+        inputSchema = writeLuaEntryInputSchema(),
+        serializer = WriteLuaEntryResult.serializer(),
+        writes = true,
+    ) { adapter.writeLuaEntry(parseWriteLuaEntryRequest(it)) },
+    dbpfTool(
+        name = "read_sc4paths",
+        title = "Read SC4PATHS",
+        description = "Decode a single SC4PATHS entry into stable path JSON",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = SC4PathsModel.serializer(),
+    ) { adapter.readSC4Paths(parseReadSC4PathsRequest(it)) },
+    dbpfTool(
+        name = "read_sc4paths_text",
+        title = "Read SC4PATHS Text",
+        description = "Render one SC4PATHS entry as canonical SC4PATHS text without writing files",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = TextEntryModel.serializer(),
+    ) { adapter.readSC4PathsText(parseReadSC4PathsRequest(it)) },
+    dbpfTool(
+        name = "export_sc4paths_text",
+        title = "Export SC4PATHS Text",
+        description = "Render one SC4PATHS entry as canonical SC4PATHS text and write it to disk",
+        inputSchema = exportEntryByTgiInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportSC4PathsText(parseExportSC4PathsTextRequest(it)) },
+    dbpfTool(
+        name = "export_sc4paths_json",
+        title = "Export SC4PATHS JSON",
+        description = "Decode one SC4PATHS entry into stable JSON and write it to disk",
+        inputSchema = exportEntryByTgiInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportSC4PathsJson(parseExportSC4PathsJsonRequest(it)) },
+    dbpfTool(
+        name = "transform_s3d",
+        title = "Transform S3D",
+        description = "Rotate about the vertical Y axis, then scale, then translate the vertices of one S3D entry, and write the result as a single entry in a new DBPF package. Rotation is only valid for True3D models: pre-rendered (BAT/view-based) models bake textures per camera view and will look wrong when rotated. Never overwrites existing files; UVs, materials, topology, animation and registration points are unchanged.",
+        inputSchema = transformS3dInputSchema(),
+        serializer = TransformS3dResult.serializer(),
+        writes = true,
+    ) { adapter.transformS3d(parseTransformS3dRequest(it)) },
+    dbpfTool(
+        name = "build_s3d",
+        title = "Build S3D",
+        description = "Build an S3D model from a mesh spec in one call: parts (box, cylinder, prism, quad, raw triangles, OBJ files), transforms, texture or plain-colour materials, keyframe animation, and optionally the five zooms or the full RKT1 zoom x rotation family, the FSH textures (from PNG files or a generated colour atlas) and a prop exemplar. Written entries are read back to check them.",
+        inputSchema = buildS3dInputSchema(),
+        serializer = WriteS3dResult.serializer(),
+        writes = true,
+    ) { adapter.buildS3d(parseBuildS3dRequest(it)) },
+    dbpfTool(
+        name = "edit_s3d",
+        title = "Edit S3D",
+        description = "Edit an existing S3D model with an ordered list of operations (transform with mirroring, align, UV changes, clip at planes, remove/keep meshes, remap textures, change materials, merge other models, flip winding, double-sided) and write one entry, the five zooms or the RKT1 family. Can edit all five zoom models, or all 20 entries of a BAT family, in one call.",
+        inputSchema = editS3dInputSchema(),
+        serializer = WriteS3dResult.serializer(),
+        writes = true,
+    ) { adapter.editS3d(parseEditS3dRequest(it)) },
+    dbpfTool(
+        name = "render_s3d_png",
+        title = "Render S3D to PNG",
+        description = "Render one or more S3D models with their FSH textures to a PNG with the game camera (zoom 1-5, rotation 0-3) or a free camera. Modes: textured, shaded (untextured, lit by face direction), wireframe; optional edge overlay and night view with night-light textures. Sheets show all rotations, all zooms or both in one image. RKT1 families draw the entry the game uses for each view.",
+        inputSchema = renderS3dInputSchema(),
+        serializer = RenderS3dResult.serializer(),
+        writes = true,
+    ) { adapter.renderS3dPng(parseRenderS3dRequest(it)) },
+    dbpfTool(
+        name = "export_s3d_obj",
+        title = "Export S3D to OBJ",
+        description = "Export one frame of an S3D model as Wavefront OBJ with an MTL file and its textures as PNG files, for Blender and other 3D tools. build_s3d imports OBJ files back.",
+        inputSchema = exportS3dObjInputSchema(),
+        serializer = ExportS3dObjResult.serializer(),
+        writes = true,
+    ) { adapter.exportS3dObj(parseExportS3dObjRequest(it)) },
+    dbpfTool(
+        name = "read_s3d",
+        title = "Read S3D",
+        description = "Decode a single S3D entry into stable model metadata JSON",
+        inputSchema = readEntryByTgiInputSchema(),
+        serializer = S3dModel.serializer(),
+    ) { adapter.readS3d(parseReadS3dRequest(it)) },
+    dbpfTool(
+        name = "read_fsh",
+        title = "Read FSH",
+        description = "Decode a single FSH entry into stable texture metadata JSON",
+        inputSchema = readFshInputSchema(),
+        serializer = FshModel.serializer(),
+    ) { adapter.readFsh(parseReadFshRequest(it)) },
+    dbpfTool(
+        name = "read_image_entry",
+        title = "Read Image Entry",
+        description = "Decode one image entry as PNG-ready bytes, supporting native PNG entries and selected FSH bitmaps",
+        inputSchema = readImageEntryInputSchema(),
+        serializer = ImageEntryModel.serializer(),
+    ) { adapter.readImageEntry(parseReadImageEntryRequest(it)) },
+    dbpfTool(
+        name = "export_fsh_png",
+        title = "Export FSH PNG",
+        description = "Decode one FSH bitmap and write it to a PNG file",
+        inputSchema = exportFshPngInputSchema(),
+        serializer = ExportedFileModel.serializer(),
+        writes = true,
+    ) { adapter.exportFshPng(parseExportFshPngRequest(it)) },
+    dbpfTool(
+        name = "write_exemplars",
+        title = "Write Exemplars",
+        description = "Create a new DBPF package containing one or more exemplar/cohort entries with caller-specified properties",
+        inputSchema = writeExemplarsInputSchema(),
+        serializer = WriteExemplarsResult.serializer(),
+        writes = true,
+    ) { adapter.writeExemplars(parseWriteExemplarsRequest(it)) },
+    dbpfTool(
+        name = "patch_exemplar",
+        title = "Patch Exemplar",
+        description = "Copy an existing exemplar or cohort with some properties set, added or removed. " +
+            "All other properties and the parent cohort stay the same. Use it for override packages. " +
+            "Returns the changed properties with their old and new values.",
+        inputSchema = patchExemplarInputSchema(),
+        serializer = PatchExemplarResult.serializer(),
+        writes = true,
+    ) { adapter.patchExemplar(parsePatchExemplarRequest(it)) },
+    dbpfTool(
+        name = "write_ltext",
+        title = "Write LTEXT",
+        description = "Create a new DBPF package containing one or more LTEXT (localizable text) entries",
+        inputSchema = writeLTextInputSchema(),
+        serializer = WriteLTextResult.serializer(),
+        writes = true,
+    ) { adapter.writeLText(parseWriteLTextRequest(it)) },
+    dbpfTool(
+        name = "write_fsh",
+        title = "Write FSH",
+        description = "Create a new DBPF package containing one or more FSH texture entries encoded from PNG images",
+        inputSchema = writeFshInputSchema(),
+        serializer = WriteFshResult.serializer(),
+        writes = true,
+    ) { adapter.writeFsh(parseWriteFshRequest(it)) },
+    dbpfTool(
+        name = "write_raw_entries",
+        title = "Write Raw Entries",
+        description = "Create a new DBPF package containing one or more raw-byte entries for any TGI, no format decoding required",
+        inputSchema = writeRawEntriesInputSchema(),
+        serializer = WriteRawEntriesResult.serializer(),
+        writes = true,
+    ) { adapter.writeRawEntries(parseWriteRawEntriesRequest(it)) },
+    dbpfTool(
+        name = "read_rul0",
+        title = "Read RUL0",
+        description = "Read NAM RUL0 puzzle pieces by ID, resolved the way the game loads them (CopyFrom, Rotate, " +
+            "Transpose, Translate). Each piece comes back as text in RUL0 notation: grid, CheckTypes, tiles and keys. " +
+            "Use search_rul to find piece IDs.",
+        inputSchema = rulInputSchema(ids = true),
+        serializer = ReadRul0Result.serializer(),
+    ) { adapter.readRul0(parseReadRul0Request(it)) },
+    dbpfTool(
+        name = "read_rul1",
+        title = "Read RUL1",
+        description = "Read NAM RUL1 intersection solutions as text lines with line numbers. Filter by tileId or section.",
+        inputSchema = rulInputSchema(lines = true, section = true),
+        serializer = ReadRulLinesResult.serializer(),
+    ) { adapter.readRul1(parseReadRulLinesRequest(it)) },
+    dbpfTool(
+        name = "read_rul2",
+        title = "Read RUL2",
+        description = "Read NAM RUL2 override lines as text, with line numbers and the NAM source file of each line. " +
+            "Filter by tileId; the full file has close to a million lines.",
+        inputSchema = rulInputSchema(lines = true),
+        serializer = ReadRulLinesResult.serializer(),
+    ) { adapter.readRul2(parseReadRulLinesRequest(it)) },
+    dbpfTool(
+        name = "check_rul2",
+        title = "Check RUL2",
+        description = "Find RUL2 tile pairs that more than one line defines, also when a line is written as the " +
+            "180-degree turn of another. Lists pairs with different results first; also counts malformed lines.",
+        inputSchema = rulInputSchema(check = true),
+        serializer = CheckRul2Result.serializer(),
+    ) { adapter.checkRul2(parseCheckRul2Request(it)) },
+    dbpfTool(
+        name = "search_rul",
+        title = "Search RUL",
+        description = "Find a tile, piece or model ID in NAM RUL0, RUL1 and RUL2: in one package or RUL text file " +
+            "(path), or in every RUL entry of an indexed Plugins folder (rootPath). Returns matching lines as text.",
+        inputSchema = searchRulInputSchema(),
+        serializer = SearchRulResult.serializer(),
+    ) { adapter.searchRul(parseSearchRulRequest(it)) },
+    dbpfTool(
+        name = "export_package_to_folder",
+        title = "Export Package To Folder",
+        description = "Write every entry of a DBPF package to a folder in the Reader layout, for git: " +
+            "<Folder>/<Name> (0xGGGGGGGG-0xIIIIIIII).<ext> plus a <file>.TGI file with three hex lines. " +
+            "Exemplars and cohorts become text exemplars, LTEXT becomes UTF-8 text, text entries (Lua, SC4PATHS, " +
+            "RUL, INI, ...) keep their bytes with a text extension, and binary entries stay raw. " +
+            "build_package_from_folder makes the package again.",
+        inputSchema = exportPackageToFolderInputSchema(),
+        serializer = ExportPackageToFolderResult.serializer(),
+        writes = true,
+    ) { adapter.exportPackageToFolder(parseExportPackageToFolderRequest(it)) },
+    dbpfTool(
+        name = "build_package_from_folder",
+        title = "Build Package From Folder",
+        description = "Build a DBPF package from a folder in the Reader layout (as export_package_to_folder writes " +
+            "it, or the CAM repo). Every <file>.TGI gives one entry. Text exemplars (EQZT/CQZT) become binary " +
+            "exemplars, LTEXT .txt files become LTEXT entries, other files are copied unchanged. " +
+            "Entries are sorted by TGI, so the same folder gives the same bytes.",
+        inputSchema = buildPackageFromFolderInputSchema(),
+        serializer = BuildPackageFromFolderResult.serializer(),
+        writes = true,
+    ) { adapter.buildPackageFromFolder(parseBuildPackageFromFolderRequest(it)) },
+    dbpfTool(
+        name = "read_ini",
+        title = "Read INI",
+        description = "Read a Network INI resource from a DBPF package by TGI as exact text",
+        inputSchema = readIniInputSchema(),
+        serializer = ReadIniResult.serializer(),
+    ) { adapter.readIni(parseReadIniRequest(it)) },
+    dbpfTool(
+        name = "write_ini",
+        title = "Write INI",
+        description = "Install exact Network INI text as an entry in a DBPF package",
+        inputSchema = writeIniInputSchema(),
+        serializer = WriteIniResult.serializer(),
+        writes = true,
+    ) { adapter.writeIni(parseWriteIniRequest(it)) },
+    dbpfTool(
+        name = "describe_property",
+        title = "Describe Property",
+        description = "Describe one SC4 property from the bundled property registry",
+        inputSchema = describePropertyInputSchema(),
+        serializer = PropertyDescription.serializer(),
+    ) { adapter.describeProperty(parseDescribePropertyRequest(it)) },
+    dbpfTool(
+        name = "find_properties",
+        title = "Find Properties",
+        description = "Find SC4 properties by words in their name, for example \"lot size\", and get their IDs and types " +
+            "from the bundled property registry",
+        inputSchema = findPropertiesInputSchema(),
+        serializer = FindPropertiesResult.serializer(),
+    ) { adapter.findProperties(parseFindPropertiesRequest(it)) },
+    dbpfTool(
+        name = "decode_property_value",
+        title = "Decode Property Value",
+        description = "Decode one property value list using the bundled SC4 property registry",
+        inputSchema = decodePropertyValueInputSchema(),
+        serializer = DecodedPropertyModel.serializer(),
+    ) { adapter.decodePropertyValue(parseDecodePropertyValueRequest(it)) },
+    dbpfTool(
+        name = "decode_qfs",
+        title = "Decode QFS Payload",
+        description = "Decode a raw QFS/EA RefPack payload from base64, with optional DBPF compressed-size prefix detection",
+        inputSchema = decodeQfsInputSchema(),
+        serializer = QfsDecodedModel.serializer(),
+    ) { adapter.decodeQfs(parseDecodeQfsRequest(it)) },
+    dbpfTool(
+        name = "read_keycfg",
+        title = "Read KEYCFG",
+        description = "Read a KEYCFG keyboard shortcut table (type A2E3D533) the way the game parses it. Returns one " +
+            "binding per line: key, modifiers, key code, command ID with its data words, the command name where " +
+            "it is known, and the quoted description. shadowedByLine marks a binding the game drops because an " +
+            "earlier line binds the same key code. ignoredLines lists non-comment lines that the game rejects.",
+        inputSchema = readEntryInputSchema(),
+        serializer = KeyCfgModel.serializer(),
+    ) { adapter.readKeyCfg(parseReadKeyCfgRequest(it)) },
+    dbpfTool(
+        name = "read_cursor",
+        title = "Read Cursor",
+        description = "Read a mouse cursor (type AA5C3144): a Windows .cur file. The group is the bit depth the " +
+            "game loads it for (1, 4, 8 or 32) and the instance is the cursor ID. Returns the directory with " +
+            "each image's size, colour count, hotspot and bitmap header.",
+        inputSchema = readEntryInputSchema(),
+        serializer = CursorModel.serializer(),
+    ) { adapter.readCursor(parseReadCursorRequest(it)) },
+    dbpfTool(
+        name = "read_raw_entry",
+        title = "Read Raw Entry",
+        description = "Read one DBPF entry as raw bytes with stable metadata and previews",
+        inputSchema = readRawEntryInputSchema(),
+        serializer = RawEntryModel.serializer(),
+    ) { adapter.readRawEntry(parseReadRawEntryRequest(it)) },
+)
+
+internal fun toolResult(payload: JsonObject, isError: Boolean = false) = CallToolResult(
+    content = listOf(TextContent(payload.toString())),
+    structuredContent = payload,
+    isError = isError,
+)
+
+internal fun handleTool(action: () -> JsonObject): CallToolResult = try {
+    toolResult(action())
+} catch (exception: DbpfException) {
+    errorResult(exception.message ?: exception::class.simpleName.orEmpty())
+} catch (exception: Exception) {
+    errorResult(exception.message ?: "Unexpected error")
+}
+
+internal fun errorResult(message: String) = toolResult(buildJsonObject { put("error", message) }, isError = true)
 
 private fun parseListEntriesRequest(request: CallToolRequest): ListEntriesRequest {
     val args = request.arguments
@@ -1380,28 +843,6 @@ private fun JsonObject.optionalVector(name: String, default: Float): S3dVector {
     return S3dVector(component("x"), component("y"), component("z"))
 }
 
-private fun s3dVectorJson(vector: S3dVector): JsonObject = buildJsonObject {
-    put("x", vector.x)
-    put("y", vector.y)
-    put("z", vector.z)
-}
-
-private fun s3dBoundsJson(bounds: S3dBounds): JsonObject = buildJsonObject {
-    put("min", s3dVectorJson(bounds.min))
-    put("max", s3dVectorJson(bounds.max))
-}
-
-private fun transformS3dResultJson(result: TransformS3dResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("tgi", tgiJson(result.tgi))
-    put("vertexCount", result.vertexCount)
-    put("before", s3dBoundsJson(result.before))
-    put("after", s3dBoundsJson(result.after))
-    put("pivot", buildJsonObject { put("x", result.pivot.x); put("z", result.pivot.z) })
-    put("bytesWritten", result.bytesWritten)
-    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
-}
-
 private fun transformS3dInputSchema(): Tool.Input {
     val base = readEntryByTgiInputSchema()
     fun vectorSchema(description: String) = buildJsonObject {
@@ -1493,6 +934,12 @@ private fun parseExportFshPngRequest(request: CallToolRequest): ExportFshPngRequ
 private fun parseDescribePropertyRequest(request: CallToolRequest) =
     com.github.caspervg.dbpfmcp.core.DescribePropertyRequest(
         id = parseHexId(request.arguments.requiredString("id"), "id"),
+    )
+
+private fun parseFindPropertiesRequest(request: CallToolRequest) =
+    FindPropertiesRequest(
+        query = request.arguments.requiredString("query"),
+        limit = request.arguments.optionalIntInRange("limit", min = 1, max = 2000),
     )
 
 private fun parseDecodePropertyValueRequest(request: CallToolRequest): DecodePropertyValueRequest {
@@ -1644,11 +1091,6 @@ private fun parseRawWriteEntry(obj: JsonObject): RawWriteEntry =
         tgi = parseTgi(obj.requiredString("tgi")),
         payloadBase64 = obj.requiredString("payloadBase64"),
     )
-
-private val rulJson = Json { encodeDefaults = false }
-
-private fun <T> encodeResult(serializer: kotlinx.serialization.KSerializer<T>, value: T): JsonObject =
-    rulJson.encodeToJsonElement(serializer, value).jsonObject
 
 private fun JsonObject.optionalTgiArg(): Tgi? = optionalString("tgi")?.let(::parseTgi)
 
@@ -1820,7 +1262,7 @@ private fun parseTgiArguments(args: JsonObject): Tgi {
     }
 }
 
-private fun JsonObject.requiredString(name: String): String =
+internal fun JsonObject.requiredString(name: String): String =
     optionalString(name) ?: throw InputError("Missing required argument: $name")
 
 internal fun JsonObject.optionalString(name: String): String? {
@@ -1857,205 +1299,6 @@ internal fun JsonObject.optionalBoolean(name: String): Boolean? {
         ?: throw InputError("$name must be a boolean")
 }
 
-private fun tgiJson(tgi: Tgi): JsonObject = buildJsonObject {
-    put("type", formatHex32(tgi.type))
-    put("group", formatHex32(tgi.group))
-    put("instance", formatHex32(tgi.instance))
-}
-
-private fun tgiCopyJson(copy: TgiCopy): JsonObject = buildJsonObject {
-    put("packagePath", copy.packagePath)
-    put("relativePath", copy.relativePath)
-    put("loadPosition", copy.loadPosition)
-    put("entryIndex", copy.entryIndex)
-    put("size", copy.size)
-    put("wins", copy.wins)
-}
-
-private fun resolveTgiResultJson(result: ResolveTgiResult): JsonObject = buildJsonObject {
-    put("rootPath", result.rootPath)
-    put("tgi", tgiJson(result.tgi))
-    put("loadedFileCount", result.loadedFileCount)
-    put("copyCount", result.copies.size)
-    putJsonArray("copies") {
-        result.copies.forEach { add(tgiCopyJson(it)) }
-    }
-    put("winner", result.winner?.let(::tgiCopyJson) ?: JsonNull)
-    putJsonArray("patches") {
-        result.patches.forEach { patch ->
-            add(
-                buildJsonObject {
-                    put("tgi", tgiJson(patch.tgi))
-                    put("packagePath", patch.packagePath)
-                    put("relativePath", patch.relativePath)
-                    put("loadPosition", patch.loadPosition)
-                    put("name", patch.name?.let(::JsonPrimitive) ?: JsonNull)
-                    putJsonArray("patchedProperties") {
-                        patch.patchedProperties.forEach { property ->
-                            add(
-                                buildJsonObject {
-                                    put("id", formatHex32(property.id))
-                                    put("name", property.name?.let(::JsonPrimitive) ?: JsonNull)
-                                }
-                            )
-                        }
-                    }
-                }
-            )
-        }
-    }
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun parentChainItemJson(item: ParentChainItem): JsonObject = buildJsonObject {
-    put("tgi", tgiJson(item.tgi))
-    put("name", item.name?.let(::JsonPrimitive) ?: JsonNull)
-    put("propertyCount", item.propertyCount?.let(::JsonPrimitive) ?: JsonNull)
-    put("resolved", item.resolved)
-    put("sourcePackagePath", item.sourcePackagePath?.let(::JsonPrimitive) ?: JsonNull)
-    put("warning", item.warning?.let(::JsonPrimitive) ?: JsonNull)
-}
-
-private fun explanationJson(result: ExplainEntryResult): JsonObject = buildJsonObject {
-    put("packagePath", result.packagePath)
-    put("tgi", tgiJson(result.tgi))
-    put("kind", result.kind.name)
-    put("summary", result.summary)
-    putJsonArray("importantFields") {
-        result.importantFields.forEach { field ->
-            add(
-                buildJsonObject {
-                    put("name", field.name)
-                    put("value", field.value)
-                }
-            )
-        }
-    }
-    putJsonArray("relationships") {
-        result.relationships.forEach { relationship ->
-            add(
-                buildJsonObject {
-                    put("kind", relationship.kind)
-                    put("tgi", relationship.tgi?.let(::tgiJson) ?: JsonNull)
-                    put("label", relationship.label?.let(::JsonPrimitive) ?: JsonNull)
-                    put("resolved", relationship.resolved?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            )
-        }
-    }
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-    putJsonArray("suggestedNextTools") {
-        result.suggestedNextTools.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun propertyJson(property: ExemplarProperty): JsonObject = buildJsonObject {
-    put("id", formatHex32(property.id))
-    put("name", property.name?.let(::JsonPrimitive) ?: JsonNull)
-    put("valueType", property.valueType)
-    put("expectedType", property.expectedType?.let(::JsonPrimitive) ?: JsonNull)
-    put("typeMatchesExpected", property.typeMatchesExpected?.let(::JsonPrimitive) ?: JsonNull)
-    putJsonArray("values") {
-        property.values.forEach(::add)
-    }
-    putJsonArray("decodedValues") {
-        property.decodedValues?.forEach { value ->
-            add(
-                buildJsonObject {
-                    put("index", value.index)
-                    put("raw", value.raw)
-                    put("normalized", value.normalized)
-                    put("decimal", value.decimal?.let(::JsonPrimitive) ?: JsonNull)
-                    put("hex", value.hex?.let(::JsonPrimitive) ?: JsonNull)
-                    put("text", value.text?.let(::JsonPrimitive) ?: JsonNull)
-                    put("boolean", value.boolean?.let(::JsonPrimitive) ?: JsonNull)
-                    put("label", value.label?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            )
-        }
-    }
-    put("semanticType", property.semanticType?.let(::JsonPrimitive) ?: JsonNull)
-    put("interpretation", property.interpretation ?: JsonNull)
-    put("rawHex", property.rawHex?.let(::JsonPrimitive) ?: JsonNull)
-    put("decodeWarning", property.decodeWarning?.let(::JsonPrimitive) ?: JsonNull)
-}
-
-private fun imageEntryJson(image: com.github.caspervg.dbpfmcp.core.ImageEntryModel): JsonObject = buildJsonObject {
-    put("tgi", tgiJson(image.tgi))
-    put("kind", image.kind.name)
-    put("format", image.format)
-    put("mimeType", image.mimeType)
-    put("width", image.width)
-    put("height", image.height)
-    put("elementIndex", image.elementIndex?.let(::JsonPrimitive) ?: JsonNull)
-    put("imageIndex", image.imageIndex?.let(::JsonPrimitive) ?: JsonNull)
-    put("payloadBase64", image.payloadBase64)
-}
-
-private fun textEntryJson(text: com.github.caspervg.dbpfmcp.core.TextEntryModel): JsonObject = buildJsonObject {
-    put("tgi", tgiJson(text.tgi))
-    put("kind", text.kind.name)
-    put("format", text.format)
-    put("propertyCount", text.propertyCount?.let(::JsonPrimitive) ?: JsonNull)
-    put("text", text.text)
-}
-
-private fun patchExemplarResultJson(result: PatchExemplarResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("outputTgi", tgiJson(result.outputTgi))
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-    putJsonArray("changes") {
-        result.changes.forEach { change ->
-            addJsonObject {
-                put("id", formatHex32(change.id))
-                change.name?.let { put("name", it) }
-                put("change", change.change)
-                change.before?.let { values -> putJsonArray("before") { values.forEach(::add) } }
-                change.after?.let { values -> putJsonArray("after") { values.forEach(::add) } }
-            }
-        }
-    }
-    put("unchangedPropertyCount", result.unchangedPropertyCount)
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun writeExemplarsResultJson(result: WriteExemplarsResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun writeLTextResultJson(result: WriteLTextResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-}
-
-private fun writeFshResultJson(result: WriteFshResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun writeRawEntriesResultJson(result: WriteRawEntriesResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-}
-
 private fun parseExportPackageToFolderRequest(request: CallToolRequest): ExportPackageToFolderRequest {
     val args = request.arguments
     return ExportPackageToFolderRequest(
@@ -2075,62 +1318,6 @@ private fun parseBuildPackageFromFolderRequest(request: CallToolRequest): BuildP
     )
 }
 
-private fun exportPackageToFolderResultJson(result: ExportPackageToFolderResult): JsonObject = buildJsonObject {
-    put("outputDir", result.outputDir)
-    put("entryCount", result.entryCount)
-    put("textExemplarCount", result.textExemplarCount)
-    put("ltextCount", result.ltextCount)
-    put("rawCount", result.rawCount)
-    putJsonObject("folders") {
-        result.folders.forEach { (folder, count) -> put(folder, count) }
-    }
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun buildPackageFromFolderResultJson(result: BuildPackageFromFolderResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-    put("exemplarCount", result.exemplarCount)
-    put("ltextCount", result.ltextCount)
-    put("rawCount", result.rawCount)
-    putJsonArray("warnings") {
-        result.warnings.forEach { add(JsonPrimitive(it)) }
-    }
-}
-
-private fun readIniResultJson(result: ReadIniResult): JsonObject = buildJsonObject {
-    put("path", result.path)
-    put("tgi", tgiJson(result.tgi))
-    put("compressed", result.compressed)
-    put("size", result.size)
-    put("text", result.text)
-}
-
-private fun writeIniResultJson(result: WriteIniResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("tgi", tgiJson(result.tgi))
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-}
-
-private fun exportedFileJson(file: ExportedFileModel): JsonObject = buildJsonObject {
-    put("tgi", tgiJson(file.tgi))
-    put("kind", file.kind.name)
-    put("format", file.format)
-    put("outputPath", file.outputPath)
-    put("bytesWritten", file.bytesWritten)
-}
-
-private fun writeLuaEntryResultJson(result: WriteLuaEntryResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("tgi", tgiJson(result.tgi))
-    put("entryCount", result.entryCount)
-    put("bytesWritten", result.bytesWritten)
-}
-
 private fun parseKnownEntryKind(value: String): KnownEntryKind = try {
     KnownEntryKind.valueOf(value.trim().uppercase())
 } catch (_: IllegalArgumentException) {
@@ -2139,7 +1326,7 @@ private fun parseKnownEntryKind(value: String): KnownEntryKind = try {
 
 private fun knownEntryKindValues(): String = KnownEntryKind.entries.joinToString(", ") { it.name }
 
-private fun readOnlyToolAnnotations(title: String) = ToolAnnotations(
+internal fun readOnlyToolAnnotations(title: String) = ToolAnnotations(
     title = title,
     readOnlyHint = true,
     destructiveHint = false,
@@ -2147,7 +1334,7 @@ private fun readOnlyToolAnnotations(title: String) = ToolAnnotations(
     openWorldHint = false,
 )
 
-private fun writeToolAnnotations(title: String) = ToolAnnotations(
+internal fun writeToolAnnotations(title: String) = ToolAnnotations(
     title = title,
     readOnlyHint = false,
     destructiveHint = true,
@@ -2994,6 +2181,20 @@ private fun describePropertyInputSchema(): Tool.Input = Tool.Input(
     required = listOf("id"),
 )
 
+private fun findPropertiesInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("query") {
+            put("type", "string")
+            put("description", "Words that must all be in the property name, case ignored. An empty string matches all properties.")
+        }
+        putJsonObject("limit") {
+            put("type", "integer")
+            put("description", "Properties to return, 1-2000. Default: 50. total gives the number of matches.")
+        }
+    },
+    required = listOf("query"),
+)
+
 private fun decodePropertyValueInputSchema(): Tool.Input = Tool.Input(
     properties = buildJsonObject {
         putJsonObject("id") {
@@ -3133,52 +2334,6 @@ private fun parseExportS3dObjRequest(request: CallToolRequest): ExportS3dObjRequ
         frame = args.optionalInt("frame") ?: 0,
         texturePaths = args.optionalStringList("texturePaths"),
     )
-}
-
-private fun writeS3dResultJson(result: WriteS3dResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    putJsonArray("entries") {
-        result.entries.forEach { e ->
-            add(buildJsonObject {
-                put("tgi", tgiJson(e.tgi))
-                put("kind", e.kind.name)
-                e.zoom?.let { put("zoom", it) }
-                e.rotation?.let { put("rotation", it) }
-                if (e.kind == KnownEntryKind.S3D) {
-                    put("meshCount", e.meshCount)
-                    put("vertexCount", e.vertexCount)
-                    put("triangleCount", e.triangleCount)
-                    e.bounds?.let { put("bounds", s3dBoundsJson(it)) }
-                }
-            })
-        }
-    }
-    put("packageEntryCount", result.packageEntryCount)
-    put("bytesWritten", result.bytesWritten)
-    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
-}
-
-private fun renderS3dResultJson(result: RenderS3dResult): JsonObject = buildJsonObject {
-    put("outputPath", result.outputPath)
-    put("width", result.width)
-    put("height", result.height)
-    put("tiles", result.tiles)
-    put("trianglesDrawn", result.trianglesDrawn)
-    put("pixelsPerMetre", result.pixelsPerMetre)
-    putJsonArray("texturesFound") { result.texturesFound.forEach { add(JsonPrimitive(it)) } }
-    putJsonArray("texturesMissing") { result.texturesMissing.forEach { add(JsonPrimitive(it)) } }
-    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
-}
-
-private fun exportS3dObjResultJson(result: ExportS3dObjResult): JsonObject = buildJsonObject {
-    put("objPath", result.objPath)
-    put("mtlPath", result.mtlPath)
-    putJsonArray("texturePngs") { result.texturePngs.forEach { add(JsonPrimitive(it)) } }
-    put("meshCount", result.meshCount)
-    put("vertexCount", result.vertexCount)
-    put("triangleCount", result.triangleCount)
-    putJsonArray("texturesMissing") { result.texturesMissing.forEach { add(JsonPrimitive(it)) } }
-    putJsonArray("warnings") { result.warnings.forEach { add(JsonPrimitive(it)) } }
 }
 
 private fun s3dOutputSchema(properties: kotlinx.serialization.json.JsonObjectBuilder) = with(properties) {

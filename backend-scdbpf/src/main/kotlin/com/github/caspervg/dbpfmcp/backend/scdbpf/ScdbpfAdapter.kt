@@ -33,6 +33,8 @@ import com.github.caspervg.dbpfmcp.core.ExplainEntryRequest
 import com.github.caspervg.dbpfmcp.core.ExplainEntryResult
 import com.github.caspervg.dbpfmcp.core.FshElementSummary
 import com.github.caspervg.dbpfmcp.core.FshImageSummary
+import com.github.caspervg.dbpfmcp.core.FindPropertiesRequest
+import com.github.caspervg.dbpfmcp.core.FindPropertiesResult
 import com.github.caspervg.dbpfmcp.core.FshModel
 import com.github.caspervg.dbpfmcp.core.ImageEntryModel
 import com.github.caspervg.dbpfmcp.core.IndexPluginsRequest
@@ -134,6 +136,7 @@ import com.github.caspervg.dbpfmcp.semantics.SC4TypeIds
 import com.github.caspervg.dbpfmcp.semantics.canonicalPropertyType
 import com.github.caspervg.dbpfmcp.semantics.decodePropertyValue
 import com.github.caspervg.dbpfmcp.semantics.describeProperty
+import com.github.caspervg.dbpfmcp.semantics.findProperties
 import com.github.caspervg.dbpfmcp.semantics.kindForType
 import com.github.caspervg.dbpfmcp.semantics.maybeExemplarName
 import com.github.caspervg.dbpfmcp.semantics.propertyName
@@ -1230,6 +1233,11 @@ class ScdbpfAdapter : DbpfService {
     override fun describeProperty(request: DescribePropertyRequest): PropertyDescription =
         describeProperty(request.id)
             ?: throw InputError("Unknown property ID: ${request.id.toULong().toString(16).uppercase()}")
+
+    override fun findProperties(request: FindPropertiesRequest): FindPropertiesResult {
+        val matches = findProperties(request.query)
+        return FindPropertiesResult(total = matches.size, properties = matches.take(request.limit ?: 50))
+    }
 
     override fun decodePropertyValue(request: DecodePropertyValueRequest): DecodedPropertyModel =
         decodePropertyValue(request.id, request.values)
@@ -2613,6 +2621,7 @@ class ScdbpfAdapter : DbpfService {
         is Double -> if (value.isFinite()) JsonPrimitive(value) else JsonPrimitive(value.toString())
         is UInt -> JsonPrimitive(value.toLong())
         is UShort -> JsonPrimitive(value.toInt())
+        is UByte -> JsonPrimitive(value.toLong())
         is ScTgi -> JsonArray(
             listOf(
                 JsonPrimitive(unsignedInt(value.tid())),

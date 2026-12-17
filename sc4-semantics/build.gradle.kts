@@ -4,7 +4,7 @@ plugins {
 }
 
 tasks.named<ProcessResources>("processResources") {
-    from(rootProject.file("vendor/sc4-properties/tropod_Properties.xml"))
+    from(rootProject.file("vendor/sc4-properties/new_properties.xml"))
 }
 
 dependencies {

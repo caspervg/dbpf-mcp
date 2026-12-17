@@ -76,15 +76,22 @@ fun propertyDefinition(propertyId: Long): PropertyDefinition? = PropertyRegistry
 
 fun propertyName(propertyId: Long): String? = propertyDefinition(propertyId)?.name
 
-fun describeProperty(propertyId: Long): PropertyDescription? = propertyDefinition(propertyId)?.let { definition ->
-    PropertyDescription(
-        id = definition.id,
-        name = definition.name,
-        type = definition.type,
-        description = definition.description,
-        group = definition.group,
-    )
+fun describeProperty(propertyId: Long): PropertyDescription? = propertyDefinition(propertyId)?.let(::toDescription)
+
+/** Properties whose name contains every word of [query], case ignored. An empty query matches all. */
+fun findProperties(query: String): List<PropertyDescription> {
+    val words = query.lowercase().split(Regex("\\s+")).filter(String::isNotEmpty)
+    return PropertyRegistry.instance.all
+        .filter { definition -> words.all { it in definition.name.lowercase() } }
+        .map(::toDescription)
 }
+
+private fun toDescription(definition: PropertyDefinition) = PropertyDescription(
+    id = definition.id,
+    name = definition.name,
+    type = definition.type,
+    description = definition.description,
+)
 
 fun canonicalPropertyType(type: String?): String? = when (type?.trim()) {
     null, "" -> null
