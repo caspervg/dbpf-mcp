@@ -163,6 +163,7 @@ import io.github.memo33.scdbpf.DbpfProperty.`ValueType$` as ScValueTypeObject
 import io.github.memo33.scdbpf.`DbpfProperty$ValueType$ValueType` as ScValueType
 import io.github.memo33.scdbpf.Fsh.`FshFormat$` as ScFshFormatObject
 import io.github.memo33.scdbpf.Fsh.`FshDirectoryId$` as ScFshDirIdObject
+import io.github.memo33.scdbpf.LText.`Format$` as ScLTextFormatObject
 import io.github.memo33.scdbpf.`Fsh$FshFormat$FshFmtVal` as ScFshFmtVal
 import io.github.memo33.scdbpf.`Fsh$FshDirectoryId$FshDirVal` as ScFshDirVal
 import io.github.memo33.scdbpf.compat.Input
@@ -1453,7 +1454,7 @@ class ScdbpfAdapter : DbpfService {
             }
         }
         val newEntries = request.entries.map { entry ->
-            BufferedEntry.apply(domainToScTgi(entry.tgi), LText.apply(entry.text), request.compressed)
+            BufferedEntry.apply(domainToScTgi(entry.tgi), LText.apply(entry.text, ScLTextFormatObject.`MODULE$`.Utf16()), request.compressed)
         }
         val (outputFile, entryCount) = writeDbpfPackage(
             outputPath = request.outputPath,
@@ -1930,7 +1931,7 @@ class ScdbpfAdapter : DbpfService {
         val problem = try {
             val scTgi = domainToScTgi(tgi)
             val text = decodeLTextEntry(BufferedEntry.apply(scTgi, RawType.apply(bytes), false)).content().text()
-            if (uncompressedBytes(BufferedEntry.apply(scTgi, LText.apply(text), false)).contentEquals(bytes)) {
+            if (uncompressedBytes(BufferedEntry.apply(scTgi, LText.apply(text, ScLTextFormatObject.`MODULE$`.Utf16()), false)).contentEquals(bytes)) {
                 return FolderFile("LTEXT", ".txt", (text + "\n").toByteArray(StandardCharsets.UTF_8))
             }
             "its text does not encode back to the same bytes"
@@ -1979,7 +1980,7 @@ class ScdbpfAdapter : DbpfService {
         if (trimmed.length > Short.MAX_VALUE) {
             throw InputError("$dataFile has ${trimmed.length} characters. An LTEXT entry holds at most ${Short.MAX_VALUE}.")
         }
-        return LText.apply(trimmed)
+        return LText.apply(trimmed, ScLTextFormatObject.`MODULE$`.Utf16())
     }
 
     /** The scdbpf converter takes exemplar or cohort from the TGI type, so parse with a TGI of the right type. */
