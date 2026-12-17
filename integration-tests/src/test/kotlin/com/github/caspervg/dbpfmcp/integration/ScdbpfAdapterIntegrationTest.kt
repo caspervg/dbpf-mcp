@@ -41,6 +41,7 @@ import io.github.memo33.scdbpf.DbpfType
 import io.github.memo33.scdbpf.Exemplar
 import io.github.memo33.scdbpf.DbpfProperty
 import io.github.memo33.scdbpf.LText
+import io.github.memo33.scdbpf.LText.`Format$` as ScLTextFormatObject
 import io.github.memo33.scdbpf.RawEntry
 import io.github.memo33.scdbpf.RawType
 import io.github.memo33.scdbpf.Tgi as ScTgi
@@ -101,7 +102,7 @@ class ScdbpfAdapterIntegrationTest {
         val entries = listOf(
             BufferedEntry.apply(exemplarTgi, exemplar, true),
             BufferedEntry.apply(cohortTgi, cohort, true),
-            BufferedEntry.apply(ltextTgi, LText.apply("Hello LTEXT"), true),
+            BufferedEntry.apply(ltextTgi, LText.apply("Hello LTEXT", ScLTextFormatObject.`MODULE$`.Utf16()), true),
             RawEntry(luaTgi, "function main()\n    return 42\nend\n".toByteArray(StandardCharsets.UTF_8)),
         )
         ScDbpfFileObject.`MODULE$`.write(
@@ -1152,7 +1153,7 @@ class ScdbpfAdapterIntegrationTest {
         }
         val valueType = valueTypeModule.javaClass.getMethod(methodName).invoke(valueTypeModule)
         val applyMethod = ScDbpfPropertyObject.`MODULE$`.javaClass.methods
-            .first { method -> method.name == "apply" && method.parameterTypes.size == 2 }
+            .first { method -> method.name == "apply" && method.parameterTypes.size == 2 && method.parameterTypes[0] == Any::class.java }
         return applyMethod.invoke(ScDbpfPropertyObject.`MODULE$`, value, valueType) as DbpfProperty.PropertyList<*>
     }
 
