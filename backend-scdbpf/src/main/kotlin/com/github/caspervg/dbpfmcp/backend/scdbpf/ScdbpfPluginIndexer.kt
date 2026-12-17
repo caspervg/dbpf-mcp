@@ -340,6 +340,7 @@ internal class ScdbpfPluginIndexer(
         is Double -> JsonPrimitive(value)
         is io.github.memo33.passera.unsigned.UInt -> JsonPrimitive(value.toLong())
         is io.github.memo33.passera.unsigned.UShort -> JsonPrimitive(value.toInt())
+        is io.github.memo33.passera.unsigned.UByte -> JsonPrimitive(value.toLong())
         else -> JsonPrimitive(value.toString())
     }
 

@@ -22,7 +22,8 @@ class CodeModeTest {
         val signature = codeMode.search("describe_property")
         assertContains(signature, "function describe_property(args: {\n  id: string; // Property ID")
         assertContains(signature, "): PropertyDescription;")
-        assertContains(signature, "type PropertyDescription = { id: string; name: string; type?: string; description?: string; group?: string };")
+        assertContains(signature, "type PropertyDescription = { id: Hex32; name: string; type?: string; description?: string; group?: string };")
+        assertContains(signature, "type Hex32 = string; // 8 hex digits")
     }
 
     @Test

@@ -327,6 +327,10 @@ private fun arrayType(element: String) = if (' ' in element) "($element)[]" else
 /** Declares each class and enum once in [types], so a search result has Tgi only one time. */
 private fun outputType(descriptor: SerialDescriptor, types: MutableMap<String, String>): String = when (descriptor.kind) {
     PrimitiveKind.BOOLEAN -> "boolean"
+    PrimitiveKind.STRING if descriptor.serialName.removeSuffix("?") == "Hex32" -> {
+        types.getOrPut("Hex32") { "type Hex32 = string; // 8 hex digits, upper case, no 0x prefix: \"6534284A\"" }
+        "Hex32"
+    }
     PrimitiveKind.STRING, PrimitiveKind.CHAR -> "string"
     is PrimitiveKind -> "number"
     StructureKind.LIST -> arrayType(outputType(descriptor.getElementDescriptor(0), types))

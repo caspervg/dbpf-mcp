@@ -2613,6 +2613,7 @@ class ScdbpfAdapter : DbpfService {
         is Double -> if (value.isFinite()) JsonPrimitive(value) else JsonPrimitive(value.toString())
         is UInt -> JsonPrimitive(value.toLong())
         is UShort -> JsonPrimitive(value.toInt())
+        is UByte -> JsonPrimitive(value.toLong())
         is ScTgi -> JsonArray(
             listOf(
                 JsonPrimitive(unsignedInt(value.tid())),

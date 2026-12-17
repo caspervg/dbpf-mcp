@@ -13,6 +13,7 @@ import com.github.caspervg.dbpfmcp.semantics.formatHex32
 import com.github.caspervg.dbpfmcp.semantics.kindForType
 import com.github.caspervg.dbpfmcp.semantics.resourceKeys
 import com.github.caspervg.dbpfmcp.semantics.resourceKeyWarnings
+import io.github.memo33.passera.unsigned.UByte
 import io.github.memo33.passera.unsigned.UInt
 import io.github.memo33.passera.unsigned.UShort
 import io.github.memo33.scdbpf.BufferedEntry
@@ -330,6 +331,7 @@ internal class ScdbpfEntryExplainer(private val pluginIndexer: ScdbpfPluginIndex
         is Double -> JsonPrimitive(value)
         is UInt -> JsonPrimitive(value.toLong())
         is UShort -> JsonPrimitive(value.toInt())
+        is UByte -> JsonPrimitive(value.toLong())
         is ScTgi -> JsonArray(
             listOf(
                 JsonPrimitive(unsignedInt(value.tid())),

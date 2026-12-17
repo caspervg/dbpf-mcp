@@ -663,6 +663,7 @@ class ScdbpfAdapterIntegrationTest {
         assertEquals("Written Exemplar", exemplarResult.exemplarName)
         val multiProp = exemplarResult.properties.first { it.id == 0x27812820L }
         assertEquals(3, multiProp.values.size)
+        assertEquals(listOf(kotlinx.serialization.json.JsonPrimitive(11L)), exemplarResult.properties.first { it.id == 0x10L }.values)
 
         val cohortResult = adapter.readCohort(ReadCohortRequest(path = outputPath.toString(), tgi = cohortTgi))
         assertEquals("Written Cohort", cohortResult.cohortName)
