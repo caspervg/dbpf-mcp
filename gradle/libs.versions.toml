@@ -3,11 +3,11 @@
 # https://docs.gradle.org/current/userguide/platforms.html#sub::toml-dependencies-format
 
 [versions]
-kotlin = "2.3.10"
+kotlin = "2.5.0"
 kotlinLogging = "7.0.13"
 kotlinxDatetime = "0.7.1"
-kotlinxSerializationJSON = "1.9.0"
-kotlinxCoroutines = "1.10.2"
+kotlinxSerializationJSON = "1.13.0"
+kotlinxCoroutines = "1.11.0"
 junit = "5.13.4"
 ksoup = "0.2.5"
 mcpKotlinSdk = "0.7.7"
