@@ -232,6 +232,11 @@ class ScdbpfAdapterIntegrationTest {
         )
         assertEquals("Exemplar Name", propertyDescription.name)
 
+        val lotSize = adapter.findProperties(com.github.caspervg.dbpfmcp.core.FindPropertiesRequest("lotconfig SIZE"))
+        assertEquals(listOf(0x88EDC790L), lotSize.properties.filter { it.name == "LotConfigPropertySize" }.map { it.id })
+        assertEquals(lotSize.total, lotSize.properties.size)
+        assertEquals(2, adapter.findProperties(com.github.caspervg.dbpfmcp.core.FindPropertiesRequest("", limit = 2)).properties.size)
+
         val packageSummary = adapter.summarizePackage(SummarizePackageRequest(path = packagePath.toString()))
         assertEquals(4, packageSummary.entryCount)
         assertEquals(true, packageSummary.countsByKind.any { it.kind == com.github.caspervg.dbpfmcp.core.KnownEntryKind.EXEMPLAR && it.count == 1 })

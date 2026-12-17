@@ -521,6 +521,18 @@ data class DescribePropertyRequest(
 )
 
 @Serializable
+data class FindPropertiesRequest(
+    val query: String,
+    val limit: Int? = null,
+)
+
+@Serializable
+data class FindPropertiesResult(
+    val total: Int,
+    val properties: List<PropertyDescription>,
+)
+
+@Serializable
 data class DecodePropertyValueRequest(
     val id: Long,
     val values: List<JsonElement>,
@@ -917,7 +929,6 @@ data class PropertyDescription(
     val name: String,
     val type: String? = null,
     val description: String? = null,
-    val group: String? = null,
 )
 
 @Serializable
@@ -1223,6 +1234,8 @@ interface DbpfService {
     fun exportFshPng(request: ExportFshPngRequest): ExportedFileModel
 
     fun describeProperty(request: DescribePropertyRequest): PropertyDescription
+
+    fun findProperties(request: FindPropertiesRequest): FindPropertiesResult
 
     fun decodePropertyValue(request: DecodePropertyValueRequest): DecodedPropertyModel
 

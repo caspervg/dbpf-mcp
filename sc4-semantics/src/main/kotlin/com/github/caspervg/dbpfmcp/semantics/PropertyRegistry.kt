@@ -9,7 +9,6 @@ data class PropertyDefinition(
     val name: String,
     val type: String?,
     val description: String?,
-    val group: String?,
 )
 
 class PropertyRegistry internal constructor(
@@ -17,10 +16,12 @@ class PropertyRegistry internal constructor(
 ) {
     fun propertyById(id: Long): PropertyDefinition? = propertiesById[id]
 
+    val all: Collection<PropertyDefinition> get() = propertiesById.values
+
     val size: Int get() = propertiesById.size
 
     companion object {
-        private const val RESOURCE_NAME = "/tropod_Properties.xml"
+        private const val RESOURCE_NAME = "/new_properties.xml"
 
         val instance: PropertyRegistry by lazy {
             val stream = checkNotNull(PropertyRegistry::class.java.getResourceAsStream(RESOURCE_NAME)) {
@@ -33,23 +34,20 @@ class PropertyRegistry internal constructor(
 
 fun loadPropertyRegistry(input: InputStream): PropertyRegistry {
     val text = input.readBytes().toString(StandardCharsets.UTF_8)
-    val document = Ksoup.parse(text)
+    val document = Ksoup.parseXml(text)
     val properties = linkedMapOf<Long, PropertyDefinition>()
 
-    for (group in document.select("group")) {
-        val groupName = group.attr("name").ifBlank { null }
-        for (property in group.select("property")) {
-            val idText = property.attr("num")
-            if (idText.isBlank()) continue
-            val id = parseHexId(idText, "num")
-            properties[id] = PropertyDefinition(
-                id = id,
-                name = property.attr("name").ifBlank { "Unnamed Property" },
-                type = normalizePropertyType(property.attr("type").ifBlank { null }),
-                description = property.attr("desc").ifBlank { null },
-                group = groupName,
-            )
-        }
+    // Only the top-level block defines properties. Other PROPERTY tags (in CATEGORIES, FAMILIES, ...) refer to them.
+    for (property in document.select("ExemplarProperties > PROPERTIES > PROPERTY")) {
+        val idText = property.attr("ID")
+        if (!idText.startsWith("0x", ignoreCase = true)) continue // "ParentCohort" is not a property ID
+        val id = parseHexId(idText, "ID")
+        properties[id] = PropertyDefinition(
+            id = id,
+            name = property.attr("Name").ifBlank { "Unnamed Property" },
+            type = normalizePropertyType(property.attr("Type").ifBlank { null }),
+            description = property.selectFirst("HELP")?.text()?.trim()?.ifBlank { null },
+        )
     }
 
     return PropertyRegistry(properties)

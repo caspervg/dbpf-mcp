@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readText
 import kotlin.test.*
 
 class CodeModeTest {
@@ -22,7 +24,7 @@ class CodeModeTest {
         val signature = codeMode.search("describe_property")
         assertContains(signature, "function describe_property(args: {\n  id: string; // Property ID")
         assertContains(signature, "): PropertyDescription;")
-        assertContains(signature, "type PropertyDescription = { id: Hex32; name: string; type?: string; description?: string; group?: string };")
+        assertContains(signature, "type PropertyDescription = { id: Hex32; name: string; type?: string; description?: string };")
         assertContains(signature, "type Hex32 = string; // 8 hex digits")
     }
 
@@ -67,5 +69,30 @@ class CodeModeTest {
         val result = codeMode.execute("while (true) {}", allowWrites = false)
         assertEquals(true, result.isError)
         assertContains(assertNotNull(result.json["error"]).jsonPrimitive.content, "was stopped")
+    }
+
+    @Test
+    fun `execute limits the time with tool calls included, not the number of calls`() {
+        val many = codeMode.execute("for (let i = 0; i < 300; i++) dbpf.describe_property({id: \"20\"}); return 300;", allowWrites = false)
+        assertEquals(JsonPrimitive(300), many.json["result"])
+        val endless = codeMode.execute("for (;;) dbpf.describe_property({id: \"20\"});", allowWrites = false)
+        assertContains(assertNotNull(endless.json["error"]).jsonPrimitive.content, "tool calls included")
+    }
+
+    @Test
+    fun `execute accepts an arrow function in a Markdown fence`() {
+        val result = codeMode.execute("```js\nasync () => {\n  return dbpf.describe_property({id: \"20\"}).name;\n};\n```", allowWrites = false)
+        assertEquals(JsonPrimitive("Exemplar Name"), result.json["result"])
+        val error = codeMode.execute("```js\nasync () => {\n  throw new Error(\"x\");\n}\n```", allowWrites = false)
+        assertEquals(3, error.json["line"]?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun `execute logs the script, its calls and its result`(@TempDir dir: Path) {
+        CodeMode(dbpfTools(ScdbpfAdapter()), logDir = dir).execute("return dbpf.describe_property({id: \"20\"}).name;", allowWrites = false)
+        val log = dir.listDirectoryEntries("*.js").single().readText()
+        assertContains(log, "return dbpf.describe_property")
+        assertContains(log, "// call: describe_property {\"id\":\"20\"} -> ok")
+        assertContains(log, "// result: {\"result\":\"Exemplar Name\"}")
     }
 }

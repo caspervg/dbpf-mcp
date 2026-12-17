@@ -29,6 +29,8 @@ import com.github.caspervg.dbpfmcp.core.ExportS3dObjRequest
 import com.github.caspervg.dbpfmcp.core.ExportS3dObjResult
 import com.github.caspervg.dbpfmcp.core.ExportSC4PathsJsonRequest
 import com.github.caspervg.dbpfmcp.core.ExportSC4PathsTextRequest
+import com.github.caspervg.dbpfmcp.core.FindPropertiesRequest
+import com.github.caspervg.dbpfmcp.core.FindPropertiesResult
 import com.github.caspervg.dbpfmcp.core.FshElementInput
 import com.github.caspervg.dbpfmcp.core.FshModel
 import com.github.caspervg.dbpfmcp.core.FshWriteEntry
@@ -581,6 +583,14 @@ internal fun dbpfTools(adapter: ScdbpfAdapter): List<DbpfTool> = listOf(
         serializer = PropertyDescription.serializer(),
     ) { adapter.describeProperty(parseDescribePropertyRequest(it)) },
     dbpfTool(
+        name = "find_properties",
+        title = "Find Properties",
+        description = "Find SC4 properties by words in their name, for example \"lot size\", and get their IDs and types " +
+            "from the bundled property registry",
+        inputSchema = findPropertiesInputSchema(),
+        serializer = FindPropertiesResult.serializer(),
+    ) { adapter.findProperties(parseFindPropertiesRequest(it)) },
+    dbpfTool(
         name = "decode_property_value",
         title = "Decode Property Value",
         description = "Decode one property value list using the bundled SC4 property registry",
@@ -924,6 +934,12 @@ private fun parseExportFshPngRequest(request: CallToolRequest): ExportFshPngRequ
 private fun parseDescribePropertyRequest(request: CallToolRequest) =
     com.github.caspervg.dbpfmcp.core.DescribePropertyRequest(
         id = parseHexId(request.arguments.requiredString("id"), "id"),
+    )
+
+private fun parseFindPropertiesRequest(request: CallToolRequest) =
+    FindPropertiesRequest(
+        query = request.arguments.requiredString("query"),
+        limit = request.arguments.optionalIntInRange("limit", min = 1, max = 2000),
     )
 
 private fun parseDecodePropertyValueRequest(request: CallToolRequest): DecodePropertyValueRequest {
@@ -2163,6 +2179,20 @@ private fun describePropertyInputSchema(): Tool.Input = Tool.Input(
         }
     },
     required = listOf("id"),
+)
+
+private fun findPropertiesInputSchema(): Tool.Input = Tool.Input(
+    properties = buildJsonObject {
+        putJsonObject("query") {
+            put("type", "string")
+            put("description", "Words that must all be in the property name, case ignored. An empty string matches all properties.")
+        }
+        putJsonObject("limit") {
+            put("type", "integer")
+            put("description", "Properties to return, 1-2000. Default: 50. total gives the number of matches.")
+        }
+    },
+    required = listOf("query"),
 )
 
 private fun decodePropertyValueInputSchema(): Tool.Input = Tool.Input(

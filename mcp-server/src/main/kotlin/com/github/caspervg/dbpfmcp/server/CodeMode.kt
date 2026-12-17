@@ -28,15 +28,22 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import run.endive.runtime.ByteArrayMemory
 import run.endive.wasm.types.MemoryLimits
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.io.path.listDirectoryEntries
 
 private const val MEMORY_PAGES = 4096 // 64 KiB pages: 256 MB
-private const val MAX_TOOL_CALLS = 200
 private const val MAX_RESULT_BYTES = 64 * 1024
 private const val MAX_SEARCH_MATCHES = 5
+private const val MAX_SCRIPT_LOGS = 100
+private const val MAX_LOGGED_ARGS = 300 // characters; write_fsh arguments can hold whole PNG files
+private val SCRIPT_LOG_DIR: Path = Path.of(System.getProperty("user.home"), ".cache", "dbpf-mcp", "scripts")
 
 private fun executeDescription(access: String) =
     "Run a JavaScript script that calls the dbpf tools, which read and write SimCity 4 DBPF files. $access " +
@@ -44,8 +51,7 @@ private fun executeDescription(access: String) =
         "Error with the tool's error text. Get the tool names and their argument and result types from search first.\n" +
         "The script is the body of an async function: end it with return <value>. Only the returned value and " +
         "console.log output come back, so select the fields that you need in the script.\n" +
-        "Limits: 30 s of script time (tool calls are not counted), 256 MB of memory, 200 tool calls, " +
-        "64 KB of returned JSON.\n" +
+        "Limits: 50 s in all (tool calls included), 256 MB of memory, 64 KB of returned JSON.\n" +
         "Example:\n" +
         "const path = \"C:/Plugins/x.dat\";\n" +
         "const list = dbpf.list_entries({path, kindFilter: \"EXEMPLAR\"});\n" +
@@ -53,7 +59,7 @@ private fun executeDescription(access: String) =
 
 /** Code mode: search, execute and execute_write instead of one MCP tool per dbpf tool. */
 internal fun Server.addCodeModeTools(tools: List<DbpfTool>) {
-    val codeMode = CodeMode(tools)
+    val codeMode = CodeMode(tools, logDir = SCRIPT_LOG_DIR)
     addTool(
         name = "search",
         description = "Find dbpf tools by name or by words in their description. Returns their TypeScript " +
@@ -100,7 +106,8 @@ private fun codeInputSchema() = Tool.Input(
 
 internal class CodeMode(
     private val tools: List<DbpfTool>,
-    private val timeLimitNanos: Long = TimeUnit.SECONDS.toNanos(30),
+    private val timeLimitNanos: Long = TimeUnit.SECONDS.toNanos(50),
+    private val logDir: Path? = null, // null: scripts are not logged
 ) {
     private val byName = tools.associateBy { it.name }
 
@@ -132,6 +139,28 @@ internal class CodeMode(
 
     fun execute(code: String, allowWrites: Boolean): CallToolResult {
         val session = Session(allowWrites)
+        val result = runScript(normalizeCode(code), session)
+        if (logDir != null) writeLog(logDir, code, session, result)
+        return result
+    }
+
+    /** One file per script, so that a person can read what the model ran. A log that cannot be written is skipped. */
+    private fun writeLog(dir: Path, code: String, session: Session, result: CallToolResult) = runCatching {
+        Files.createDirectories(dir)
+        val now = LocalDateTime.now()
+        val tool = if (session.allowWrites) "execute_write" else "execute"
+        val text = buildString {
+            appendLine("// $tool at $now, ${session.elapsedMillis()} ms")
+            appendLine(code)
+            appendLine()
+            session.callLog.forEach { appendLine("// call: $it") }
+            appendLine("// result: " + (result.content.firstOrNull() as? TextContent)?.text)
+        }
+        Files.writeString(dir.resolve(now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS")) + ".js"), text)
+        dir.listDirectoryEntries("*.js").sorted().dropLast(MAX_SCRIPT_LOGS).forEach(Files::delete)
+    }
+
+    private fun runScript(code: String, session: Session): CallToolResult {
         val host = Builtins.builder("host")
             .add(HostFunction("call", listOf<Class<*>>(Any::class.java, Any::class.java), Any::class.java) { args ->
                 session.call(args[0] as JsonElement?, args[1] as JsonElement?)
@@ -163,10 +192,7 @@ internal class CodeMode(
                 } catch (_: TimeoutException) {
                     if (session.stopIfOverTime()) {
                         run.cancel(true)
-                        return errorResult(
-                            "The script ran for more than ${TimeUnit.NANOSECONDS.toSeconds(timeLimitNanos)} s " +
-                                "(tool calls not counted) and was stopped. Make it do less work.",
-                        )
+                        return errorResult(timeLimitMessage())
                     }
                 } catch (exception: ExecutionException) {
                     return errorResult("The script engine failed: ${exception.cause?.message ?: exception.message}")
@@ -200,14 +226,21 @@ internal class CodeMode(
         return toolResult(payload, isError = "error" in payload)
     }
 
-    /** The host side of one script: tool calls, their count, and the script's own run time. */
-    private inner class Session(private val allowWrites: Boolean) {
+    private fun timeLimitMessage() =
+        "The script ran for more than ${TimeUnit.NANOSECONDS.toSeconds(timeLimitNanos)} s (tool calls included) and " +
+            "was stopped. Make it do less work, or split the work over more execute calls."
+
+    /** The host side of one script: tool calls, a log of them, and the run time. */
+    private inner class Session(val allowWrites: Boolean) {
         private val start = System.nanoTime()
-        private var calls = 0
-        private var toolNanos = 0L
-        private var callStart = 0L // 0 when no tool call runs
+        private var inCall = false
         private var stopped = false
+        val callLog = mutableListOf<String>()
         @Volatile var output: JsonObject? = null
+
+        fun elapsedMillis() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+
+        private fun overTime() = System.nanoTime() - start > timeLimitNanos
 
         fun call(nameElement: JsonElement?, args: JsonElement?): JsonObject {
             val name = (nameElement as? JsonPrimitive)?.contentOrNull
@@ -217,26 +250,29 @@ internal class CodeMode(
             }
             if (args !is JsonObject) return hostError("The argument must be an object.")
             synchronized(this) {
-                if (stopped) return hostError("The script was stopped.")
-                if (++calls > MAX_TOOL_CALLS) return hostError("The script made more than $MAX_TOOL_CALLS tool calls.")
-                callStart = System.nanoTime()
+                if (stopped || overTime()) {
+                    stopped = true
+                    return hostError(timeLimitMessage())
+                }
+                inCall = true
             }
+            val callStart = System.nanoTime()
             try {
                 val result = handleTool { tool.call(CallToolRequest(name = tool.name, arguments = args)) }
                 val payload = result.structuredContent ?: JsonObject(emptyMap())
+                val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - callStart)
+                val outcome = if (result.isError == true) "error ${payload["error"]}" else "ok"
+                callLog += "${tool.name} ${args.toString().take(MAX_LOGGED_ARGS)} -> $outcome, $millis ms"
                 return if (result.isError == true) payload else JsonObject(mapOf("result" to payload))
             } finally {
-                synchronized(this) {
-                    toolNanos += System.nanoTime() - callStart
-                    callStart = 0L
-                }
+                synchronized(this) { inCall = false }
             }
         }
 
         /** Never stops the script during a tool call, so that a write is not cut off half-way. */
         @Synchronized
         fun stopIfOverTime(): Boolean {
-            if (callStart == 0L && System.nanoTime() - start - toolNanos > timeLimitNanos) stopped = true
+            if (!inCall && overTime()) stopped = true
             return stopped
         }
     }
@@ -281,6 +317,18 @@ internal class CodeMode(
         val args = objectType(tool.inputSchema.properties, tool.inputSchema.required.orEmpty(), "")
         return "// ${tool.description}$writes\nfunction ${tool.name}(args: $args): ${outputType(tool.output, types)};"
     }
+}
+
+private val CODE_FENCE = Regex("""^\s*```[\w-]*[ \t]*\n([\s\S]*?)\n\s*```\s*$""")
+private val FUNCTION_START = Regex("""^\s*(async\s*)?(\(\s*\)\s*=>|function\s*\()""")
+
+/**
+ * Accepts code as models often send it: in a Markdown fence, or as one function such as async () => { ... }.
+ * The fence line becomes an empty line, so that error line numbers still match the code as sent.
+ */
+internal fun normalizeCode(code: String): String {
+    val body = CODE_FENCE.matchEntire(code)?.let { "\n" + it.groupValues[1] } ?: code
+    return if (FUNCTION_START.containsMatchIn(body)) "return await (" + body.trimEnd().removeSuffix(";") + ")();" else body
 }
 
 /** quickjs4j sends host call arguments and results as JSON text. kotlinx reads it, so Jackson is not needed. */
